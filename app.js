@@ -1622,6 +1622,7 @@
       if (shortcut) { shortcut.classList.remove("has-pos"); shortcut.textContent = "📍 Position"; }
       if (riskBadgeEl) riskBadgeEl.classList.add("hidden");
       updatePositionLiveMetrics();
+      if (typeof updateExpressCheckUI === "function") updateExpressCheckUI();
       return;
     }
 
@@ -1695,6 +1696,7 @@
       }
     }
     updatePositionLiveMetrics();
+    if (typeof updateExpressCheckUI === "function") updateExpressCheckUI();
   }
 
   function loadPositionInputsForAsset() {
@@ -3121,6 +3123,22 @@
         <p class="journal-entry-reason"></p>
       `;
       div.querySelector(".journal-entry-reason").textContent = item.reason;
+      if (item.thumb && typeof item.thumb === "string" && item.thumb.startsWith("data:image/")) {
+        const tw = document.createElement("div");
+        tw.className = "journal-thumb-wrap";
+        const img = document.createElement("img");
+        img.className = "journal-thumb";
+        img.src = item.thumb;
+        img.alt = "Capture graphique " + item.instId;
+        const dl = document.createElement("a");
+        dl.className = "btn-mini";
+        dl.href = item.thumb;
+        dl.download = `prism_${item.instId}_${item.id}.jpg`;
+        dl.textContent = "⬇ Télécharger capture";
+        tw.appendChild(img);
+        tw.appendChild(dl);
+        div.appendChild(tw);
+      }
       box.appendChild(div);
     }
     box.querySelectorAll("[data-del-j]").forEach(btn => {
@@ -3168,6 +3186,7 @@
     renderChartsFromCandles(state.candles, true);
     updateMTFUI(state.mtf);
     updateN55UI(state.mtf["4H"]);
+    if (typeof updateLotBUI === "function") updateLotBUI();
     connectWS();
   }
 
@@ -3178,7 +3197,9 @@
   }
 
   function renderReplayFrame() {
-    const slice = state.candles.slice(0, state.replay.index + 1);
+    const slice = (window.PrismV070 && window.PrismV070.sliceReplayCandles)
+      ? window.PrismV070.sliceReplayCandles(state.candles, state.replay.index)
+      : state.candles.slice(0, state.replay.index + 1);
     const bar = slice[slice.length - 1];
     document.getElementById("replaySlider").value = String(state.replay.index);
     document.getElementById("replayInfo").textContent =
@@ -3189,8 +3210,19 @@
       updateN55UI(slice);
     }
     // Also update current TF row in MTF view using replay slice
+    const filt = (arr) => (window.PrismV070 && window.PrismV070.filterCandlesUpToTime)
+      ? window.PrismV070.filterCandlesUpToTime(arr, bar.time)
+      : (arr || []);
     const replayMtf = { ...state.mtf, [state.tf]: slice };
     updateMTFUI(replayMtf);
+    if (typeof updateLotBUI === "function") {
+      updateLotBUI({
+        main: slice,
+        mtf1H: state.tf === "1H" ? slice : filt(state.mtf["1H"]),
+        mtf4H: state.tf === "4H" ? slice : filt(state.mtf["4H"]),
+        c1D: state.tf === "1D" ? slice : filt(state.candles1D)
+      });
+    }
     const copPane = document.getElementById("tab-copilot");
     if (copPane && copPane.classList.contains("active")) generateCopilotAnalysis();
   }
@@ -5515,14 +5547,14 @@
     }
   }
 
-  function updateLotBUI() {
+  function updateLotBUI(override) {
     const LB = window.PrismLotB;
     if (!LB) return;
 
-    const cMain = state.candles || [];
-    const c1H = (state.mtf && state.mtf["1H"]) || [];
-    const c4H = (state.mtf && state.mtf["4H"]) || [];
-    const c1D = state.candles1D || [];
+    const cMain = (override && override.main) ? override.main : (state.candles || []);
+    const c1H = (override && override.mtf1H) ? override.mtf1H : ((state.mtf && state.mtf["1H"]) || []);
+    const c4H = (override && override.mtf4H) ? override.mtf4H : ((state.mtf && state.mtf["4H"]) || []);
+    const c1D = (override && override.c1D) ? override.c1D : (state.candles1D || []);
 
     // 1. BIAIS 60 v4.4
     const b60 = LB.computeBiais60(cMain, c1H, state.tf);
@@ -5728,7 +5760,331 @@
     updateLotBUI();
     updateDualCharts();
     renderZoneOverlays();
+    updateExpressCheckUI();
+    refreshDerivativesOKX();
   };
+
+  // =========================================================================
+  // v0.7.0: SYNC QR LOCAL, CONTRÔLE EXPRESS 4 PTS, DÉRIVÉS OKX, CAPTURE JOURNAL
+  // =========================================================================
+  function collectLocalSyncData() {
+    let flags = {};
+    try { flags = JSON.parse(localStorage.getItem(STORAGE_KEYS.flags) || "{}"); } catch (_) {}
+    let favs = [];
+    try { favs = JSON.parse(localStorage.getItem(STORAGE_KEYS.favorites) || "[]"); } catch (_) {}
+    return {
+      positions: getSavedPositions(),
+      drawings: getSavedDrawingsMap(),
+      favorites: favs,
+      flags,
+      journal: getJournal()
+    };
+  }
+
+  function applySyncData(data) {
+    if (!data || typeof data !== "object") return false;
+    if (data.positions && typeof data.positions === "object") {
+      const mergedPos = Object.assign({}, getSavedPositions(), data.positions);
+      savePositions(mergedPos);
+    }
+    if (data.drawings && typeof data.drawings === "object") {
+      const mergedDraw = Object.assign({}, getSavedDrawingsMap(), data.drawings);
+      saveDrawingsMap(mergedDraw);
+    }
+    if (Array.isArray(data.favorites) && data.favorites.length) {
+      let existing = [];
+      try { existing = JSON.parse(localStorage.getItem(STORAGE_KEYS.favorites) || "[]"); } catch (_) {}
+      const uniq = Array.from(new Set([...existing, ...data.favorites]));
+      localStorage.setItem(STORAGE_KEYS.favorites, JSON.stringify(uniq));
+    }
+    if (data.flags && typeof data.flags === "object") {
+      let existingF = {};
+      try { existingF = JSON.parse(localStorage.getItem(STORAGE_KEYS.flags) || "{}"); } catch (_) {}
+      localStorage.setItem(STORAGE_KEYS.flags, JSON.stringify(Object.assign({}, existingF, data.flags)));
+    }
+    if (Array.isArray(data.journal) && data.journal.length) {
+      const existingJ = getJournal();
+      const seenIds = new Set(existingJ.map(x => x.id));
+      const mergedJ = [...existingJ];
+      for (const item of data.journal) {
+        if (item && item.id && !seenIds.has(item.id)) {
+          mergedJ.push({
+            id: String(item.id),
+            action: "SYNC",
+            side: item.side || "NEUTRE",
+            instId: item.instId || state.instId,
+            tf: state.tf,
+            dateParis: item.ts || "Sync",
+            price: item.price || "—",
+            rsi: "—", mtf: "—", funding: "—", riskEur: "—", rr: "—",
+            reason: item.reason || "Importé via #sync="
+          });
+        }
+      }
+      saveJournal(mergedJ);
+    }
+    loadPositionInputsForAsset();
+    renderManualDrawings();
+    renderFavorites();
+    updateExpressCheckUI();
+    return true;
+  }
+
+  function importSyncFromHash() {
+    const V = window.PrismV070;
+    if (!V) return false;
+    const h = window.location.hash || "";
+    if (!h.startsWith("#sync=")) return false;
+    try {
+      const res = V.decodeSyncPayload(h);
+      if (res.ok) {
+        applySyncData(res.data);
+        showPosImportToast("Données locales synchronisées depuis #sync=");
+        return true;
+      }
+    } finally {
+      if ((window.location.hash || "").startsWith("#sync=")) {
+        history.replaceState(null, "", location.pathname + location.search);
+      }
+    }
+    return false;
+  }
+
+  function openSyncModal() {
+    const V = window.PrismV070;
+    const modal = document.getElementById("syncModal");
+    if (!V || !modal) return;
+    const enc = V.encodeSyncPayload(collectLocalSyncData());
+    const base = location.origin + location.pathname;
+    const fullUrl = base + enc.hash;
+    const linkEl = document.getElementById("syncLinkInput");
+    const statusEl = document.getElementById("syncQrStatus");
+    const canvas = document.getElementById("syncQrCanvas");
+    const msgEl = document.getElementById("syncImportMsg");
+    if (linkEl) linkEl.value = fullUrl;
+    if (msgEl) msgEl.textContent = "";
+    if (canvas) {
+      try {
+        const qr = V.renderQRToCanvas(canvas, fullUrl, 220);
+        if (statusEl) {
+          statusEl.textContent = `QR local v${qr.version} (${qr.size}×${qr.size}) · ${fullUrl.length} car.${enc.truncated ? " · compacté" : ""}`;
+        }
+      } catch (err) {
+        if (statusEl) statusEl.textContent = "Données trop grandes pour QR : utilise le bouton Copier.";
+      }
+    }
+    modal.classList.remove("hidden");
+  }
+
+  function updateExpressCheckUI() {
+    const V = window.PrismV070;
+    if (!V) return;
+    const allPos = getSavedPositions();
+    const curPos = allPos[state.instId] || null;
+    const macroEvents = typeof getMacroEvents === "function" ? getMacroEvents() : [];
+    const res = V.computeExpressCheck({
+      currentPos: curPos,
+      currentInstId: state.instId,
+      allPositions: allPos,
+      macroEvents,
+      nowMs: Date.now(),
+      ceilingEur: 100
+    });
+    const applyRow = (id, item) => {
+      const el = document.getElementById(id);
+      if (!el || !item) return;
+      el.textContent = item.label;
+      el.className = "express-v " + item.status;
+    };
+    applyRow("expRiskVal", res.risk);
+    applyRow("expRrVal", res.rr);
+    applyRow("expCorrVal", res.correlation);
+    applyRow("expMacroVal", res.macro);
+
+    const badge = document.getElementById("expGlobalBadge");
+    if (badge) {
+      const statuses = [res.risk.status, res.rr.status, res.correlation.status, res.macro.status];
+      if (statuses.includes("danger")) { badge.textContent = "Plafond dépassé"; badge.className = "status-tag bear"; }
+      else if (statuses.includes("warn")) { badge.textContent = "Point d'attention"; badge.className = "status-tag warn"; }
+      else if (statuses.every(s => s === "ok")) { badge.textContent = "4/4 conformes"; badge.className = "status-tag bull"; }
+      else { badge.textContent = "Incomplet"; badge.className = "status-tag neutral"; }
+    }
+  }
+
+  function fmtCompactUsd(val) {
+    if (!Number.isFinite(val)) return "n.d.";
+    if (val >= 1e9) return (val / 1e9).toFixed(2) + " Md$";
+    if (val >= 1e6) return (val / 1e6).toFixed(2) + " M$";
+    if (val >= 1e3) return (val / 1e3).toFixed(1) + " k$";
+    return val.toFixed(0) + " $";
+  }
+
+  async function refreshDerivativesOKX() {
+    const V = window.PrismV070;
+    const instId = state.instId;
+    const setT = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    const isSwap = instId && instId.endsWith("-SWAP");
+    const lastPx = state.ticker ? Number(state.ticker.last) : (state.candles.length ? state.candles[state.candles.length - 1].close : NaN);
+
+    // Funding info already fetched in state.funding
+    if (state.funding && Number.isFinite(state.funding.rate)) {
+      const pct = state.funding.rate * 100;
+      setT("derivFundingNow", (pct >= 0 ? "+" : "") + fmtNum(pct, 4) + " %");
+      setT("derivFundingNext", state.funding.nextTime ? (window.PrismLotB ? window.PrismLotB.formatParisTimeHM(state.funding.nextTime) : "—") : "—");
+    } else {
+      setT("derivFundingNow", isSwap ? "n.d." : "Spot (sans funding)");
+      setT("derivFundingNext", "—");
+    }
+
+    try {
+      const [oiResp, bookResp] = await Promise.all([
+        isSwap ? fetch(`${OKX_REST}/public/open-interest?instType=SWAP&instId=${encodeURIComponent(instId)}`).then(r => r.json()).catch(() => null) : Promise.resolve(null),
+        fetch(`${OKX_REST}/market/books?instId=${encodeURIComponent(instId)}&sz=20`).then(r => r.json()).catch(() => null)
+      ]);
+
+      if (oiResp && oiResp.code === "0" && Array.isArray(oiResp.data) && oiResp.data[0]) {
+        const oiCcy = Number(oiResp.data[0].oiCcy);
+        const oi = Number(oiResp.data[0].oi);
+        setT("derivOiCcy", Number.isFinite(oiCcy) ? fmtNum(oiCcy, 0) + " " + instId.split("-")[0] : (Number.isFinite(oi) ? fmtNum(oi, 0) + " cts" : "n.d."));
+        setT("derivOiUsd", (Number.isFinite(oiCcy) && Number.isFinite(lastPx)) ? fmtCompactUsd(oiCcy * lastPx) : "n.d.");
+      } else {
+        setT("derivOiCcy", isSwap ? "Indisponible" : "Spot (sans OI)");
+        setT("derivOiUsd", "—");
+      }
+
+      if (V && bookResp && bookResp.code === "0" && Array.isArray(bookResp.data) && bookResp.data[0]) {
+        const ob = V.analyzeOrderBook(bookResp.data[0]);
+        if (ob.valid) {
+          setT("derivSpread", ob.spreadPct !== null ? fmtNum(ob.spreadPct, 4) + " %" : "n.d.");
+          const bBar = document.getElementById("derivBidBar");
+          const aBar = document.getElementById("derivAskBar");
+          if (bBar) bBar.style.width = ob.bidPct.toFixed(1) + "%";
+          if (aBar) aBar.style.width = ob.askPct.toFixed(1) + "%";
+          setT("derivBidPctLbl", `Bid ${ob.bidPct.toFixed(1)} % (${fmtCompactUsd(ob.totalBidUsd)})`);
+          setT("derivAskPctLbl", `Ask ${ob.askPct.toFixed(1)} % (${fmtCompactUsd(ob.totalAskUsd)})`);
+          const imbBadge = document.getElementById("derivImbBadge");
+          if (imbBadge) {
+            const diff = ob.bidPct - 50;
+            imbBadge.textContent = Math.abs(diff) < 5 ? "Équilibré" : (diff > 0 ? "Dominance Bid" : "Dominance Ask");
+            imbBadge.className = "status-tag " + (Math.abs(diff) < 5 ? "neutral" : (diff > 0 ? "bull" : "bear"));
+          }
+          const renderWalls = (elId, walls) => {
+            const el = document.getElementById(elId);
+            if (!el) return;
+            el.innerHTML = walls.map(w => `<div class="wall-row"><span>${fmtPx(w.price)}</span><strong>${fmtCompactUsd(w.notional)}</strong></div>`).join("");
+          };
+          renderWalls("derivBidWalls", ob.topBids);
+          renderWalls("derivAskWalls", ob.topAsks);
+        }
+      }
+      setT("derivUpdated", window.PrismLotB ? window.PrismLotB.formatParisTimeHM(Date.now()) : "Paris");
+    } catch (_) {
+      setT("derivUpdated", "Erreur réseau");
+    }
+  }
+
+  function captureChartToJournal() {
+    let dataUrl = null;
+    try {
+      let srcCanvas = null;
+      if (mainChart && typeof mainChart.takeScreenshot === "function") {
+        srcCanvas = mainChart.takeScreenshot();
+      } else {
+        srcCanvas = document.querySelector("#mainChart canvas");
+      }
+      if (srcCanvas && srcCanvas.width > 0 && srcCanvas.height > 0) {
+        const maxW = 640;
+        const scale = Math.min(1, maxW / srcCanvas.width);
+        const tmp = document.createElement("canvas");
+        tmp.width = Math.round(srcCanvas.width * scale);
+        tmp.height = Math.round(srcCanvas.height * scale);
+        const ctx = tmp.getContext("2d");
+        ctx.fillStyle = "#0B111A";
+        ctx.fillRect(0, 0, tmp.width, tmp.height);
+        ctx.drawImage(srcCanvas, 0, 0, tmp.width, tmp.height);
+        dataUrl = tmp.toDataURL("image/jpeg", 0.68);
+      }
+    } catch (_) {}
+
+    const lastPx = state.ticker ? Number(state.ticker.last) : (state.candles.length ? state.candles[state.candles.length - 1].close : NaN);
+    const biaisTxt = document.getElementById("lotbBiaisVal")?.textContent || "—";
+    const rsiTxt = document.getElementById("rsiReadout")?.textContent || "—";
+    const entry = {
+      id: String(Date.now()),
+      action: "CAPTURE",
+      side: "NEUTRE",
+      instId: state.instId,
+      tf: state.tf,
+      dateParis: window.PrismLotB ? window.PrismLotB.formatParisDateTime(Math.floor(Date.now() / 1000)) + " Paris" : "Paris",
+      price: Number.isFinite(lastPx) ? fmtPx(lastPx) : "—",
+      rsi: rsiTxt,
+      mtf: biaisTxt,
+      funding: document.getElementById("fundingVal")?.textContent || "—",
+      riskEur: "—",
+      rr: "—",
+      reason: `Capture graphique ${state.instId} (${state.tf}) · Biais 60 : ${biaisTxt} · RSI : ${rsiTxt}`,
+      thumb: dataUrl
+    };
+
+    const list = getJournal();
+    list.unshift(entry);
+    // Keep at most 8 thumbnails to protect iPad localStorage quota
+    let thumbCount = 0;
+    for (const item of list) {
+      if (item.thumb) {
+        thumbCount++;
+        if (thumbCount > 8) delete item.thumb;
+      }
+    }
+    saveJournal(list);
+    switchTab("journal");
+    showPosImportToast("Capture enregistrée dans le journal local");
+  }
+
+  function initV070Bindings() {
+    document.getElementById("syncModalBtn")?.addEventListener("click", openSyncModal);
+    document.getElementById("syncModalClose")?.addEventListener("click", () => document.getElementById("syncModal")?.classList.add("hidden"));
+    document.getElementById("syncModalBackdrop")?.addEventListener("click", () => document.getElementById("syncModal")?.classList.add("hidden"));
+    document.getElementById("syncCopyBtn")?.addEventListener("click", async () => {
+      const inp = document.getElementById("syncLinkInput");
+      if (!inp) return;
+      try {
+        await navigator.clipboard.writeText(inp.value);
+        showPosImportToast("Lien #sync= copié");
+      } catch (_) {
+        inp.select();
+        document.execCommand("copy");
+        showPosImportToast("Lien #sync= copié");
+      }
+    });
+    document.getElementById("syncImportBtn")?.addEventListener("click", () => {
+      const V = window.PrismV070;
+      const inp = document.getElementById("syncImportInput");
+      const msg = document.getElementById("syncImportMsg");
+      if (!V || !inp) return;
+      const res = V.decodeSyncPayload(inp.value);
+      if (!res.ok) {
+        if (msg) msg.textContent = res.error;
+        return;
+      }
+      applySyncData(res.data);
+      if (msg) msg.textContent = "Import réussi !";
+      document.getElementById("syncModal")?.classList.add("hidden");
+      showPosImportToast("Données locales synchronisées");
+    });
+
+    document.getElementById("replayBack50Btn")?.addEventListener("click", () => {
+      if (!state.replay.active) return;
+      state.replay.index = Math.max(60, state.replay.index - 50);
+      renderReplayFrame();
+    });
+    document.getElementById("derivRefreshBtn")?.addEventListener("click", refreshDerivativesOKX);
+    document.getElementById("captureJournalBtn")?.addEventListener("click", captureChartToJournal);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") document.getElementById("syncModal")?.classList.add("hidden");
+    });
+  }
+
 
   // Boot
   document.addEventListener("DOMContentLoaded", () => {
@@ -5739,6 +6095,8 @@
     bindEvents();
     initV052Modules();
     initV060Bindings();
+    initV070Bindings();
+    importSyncFromHash();
     updateClockAndSession();
     setInterval(updateClockAndSession, 1000);
 

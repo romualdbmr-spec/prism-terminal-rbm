@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>PRISM Terminal · v0.6.0 (OKX)</title>
+  <title>PRISM Terminal · v0.7.0 (OKX)</title>
   <meta name="description" content="Terminal graphique crypto temps réel OKX — Indicateurs PRISM, ÉTAT N55, MTF, Funding, Garde-fou et Replay.">
   <meta name="theme-color" content="#0B111A">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="logo-prism.svg">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=0.6.0">
+  <link rel="stylesheet" href="styles.css?v=0.7.0">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -23,7 +23,7 @@
         <img src="logo-prism.svg" alt="Logo PRISM" class="brand-logo" width="32" height="32">
         <div class="brand-text">
           <span class="brand-title">PRISM Terminal</span>
-          <span class="brand-sub">v0.6.0 · Lecture seule OKX</span>
+          <span class="brand-sub">v0.7.0 · Lecture seule OKX</span>
         </div>
       </div>
 
@@ -63,7 +63,8 @@
           <button type="button" class="pill active" data-view="chart">Graphique</button>
           <button type="button" class="pill" data-view="bubbles">🫧 Bulles OKX</button>
         </div>
-        <button id="replayToggleBtn" class="btn-action" title="Activer le mode Replay / Backtest visuel">▶ Replay</button>
+        <button id="replayToggleBtn" class="btn-action" title="Activer le mode Replay / Backtest visuel">⏮ Replay</button>
+        <button id="syncModalBtn" class="btn-action" title="Synchroniser iPad ↔ iPhone par QR code local (0 €)">⇄ Sync</button>
         <button id="themeToggleBtn" class="btn-icon" title="Basculer thème sombre / clair" aria-label="Changer de thème">☀️</button>
       </div>
     </header>
@@ -78,7 +79,8 @@
         <input id="replaySlider" type="range" min="60" max="299" value="180" aria-label="Position Replay">
       </div>
       <div class="replay-right">
-        <button id="replayStepBtn" class="btn-mini">+1 bougie</button>
+        <button id="replayBack50Btn" class="btn-mini" title="Reculer de 50 bougies">-50 b.</button>
+        <button id="replayStepBtn" class="btn-mini">⏭ +1 bougie</button>
         <button id="replayPlayBtn" class="btn-mini primary">▶ Play</button>
         <select id="replaySpeed" class="select-mini" aria-label="Vitesse Replay">
           <option value="900">1x</option>
@@ -193,6 +195,7 @@
             <button type="button" id="dualChartBtn" class="btn-tool" title="Basculer entre 1 graphique et Double 4H + 15m synchronisé">⊞ Double 4H+15m</button>
             <button type="button" id="recenterBtn" class="btn-tool" title="Revenir sur la dernière bougie et réinitialiser l'échelle">⇥ Recentrer</button>
             <button type="button" id="fullscreenBtn" class="btn-tool" title="Masquer / afficher le panneau de droite">⛶ Plein écran</button>
+            <button type="button" id="captureJournalBtn" class="btn-tool" title="Capturer le graphique dans le journal local">📷 Journal</button>
             <button type="button" id="jumpPosBtn" class="btn-tool pos-shortcut" title="Afficher ou modifier ma position sur le graphique">📍 Position</button>
           </div>
         </div>
@@ -248,13 +251,14 @@
         <nav class="side-tabs" role="tablist">
           <button class="side-tab active" data-tab="prism" role="tab" aria-selected="true">PRISM</button>
           <button class="side-tab" data-tab="lotb" role="tab" aria-selected="false">Lot B</button>
+          <button class="side-tab" data-tab="deriv" role="tab" aria-selected="false">Dérivés</button>
           <button class="side-tab" data-tab="lists" role="tab" aria-selected="false">Listes</button>
           <button class="side-tab" data-tab="copilot" role="tab" aria-selected="false">Copilote</button>
           <button class="side-tab" data-tab="guard" role="tab" aria-selected="false">Garde-fou</button>
           <button class="side-tab" data-tab="journal" role="tab" aria-selected="false">Journal <span id="journalCountBadge" class="count-pill">0</span></button>
         </nav>
 
-        <!-- TAB LOT B NATIF (v0.6.0 : 5 indicateurs Pine v5 gelés) -->
+        <!-- TAB LOT B NATIF (v0.7.0 : 5 indicateurs Pine v5 gelés) -->
         <div class="tab-pane" id="tab-lotb" role="tabpanel">
           <div class="card" id="lotbBiaisCard">
             <div class="card-head">
@@ -326,6 +330,50 @@
               <div class="kv"><span>Constat rebond</span><strong id="lotbRebondState">—</strong></div>
             </div>
             <p class="card-note">Divergences strictes sur pivots confirmés (constats uniquement, jamais un signal). Règle rebond non confirmé = 0.</p>
+          </div>
+        </div>
+
+        <!-- TAB DÉRIVÉS OKX EN DIRECT (v0.7.0 : OI + Carnet Bid/Ask + Funding Paris) -->
+        <div class="tab-pane" id="tab-deriv" role="tabpanel">
+          <div class="card" id="derivOiCard">
+            <div class="card-head">
+              <h2>Dérivés OKX · Flux public</h2>
+              <button type="button" id="derivRefreshBtn" class="btn-mini">↻ Actualiser</button>
+            </div>
+            <div class="kv-grid">
+              <div class="kv"><span>Open Interest (contrats)</span><strong id="derivOiCcy">—</strong></div>
+              <div class="kv"><span>OI estimé (USD)</span><strong id="derivOiUsd">—</strong></div>
+              <div class="kv"><span>Funding actuel (8 h)</span><strong id="derivFundingNow">—</strong></div>
+              <div class="kv"><span>Prochain règlement</span><strong id="derivFundingNext">—</strong></div>
+              <div class="kv"><span>Spread Bid/Ask</span><strong id="derivSpread">—</strong></div>
+              <div class="kv"><span>Maj (Paris)</span><strong id="derivUpdated">—</strong></div>
+            </div>
+            <p class="card-note">API publique OKX en lecture seule · constats objectifs uniquement.</p>
+          </div>
+
+          <div class="card" id="derivBookCard">
+            <div class="card-head">
+              <h2>Carnet d'ordres · Murs (Top 20)</h2>
+              <span id="derivImbBadge" class="status-tag neutral">—</span>
+            </div>
+            <div class="imb-bar-wrap" aria-label="Déséquilibre Bid / Ask">
+              <div id="derivBidBar" class="imb-bar-bid" style="width:50%"></div>
+              <div id="derivAskBar" class="imb-bar-ask" style="width:50%"></div>
+            </div>
+            <div class="imb-labels">
+              <span id="derivBidPctLbl">Bid — %</span>
+              <span id="derivAskPctLbl">Ask — %</span>
+            </div>
+            <div class="walls-grid">
+              <div>
+                <h3 class="walls-title bid">Murs Bid (acheteurs)</h3>
+                <div id="derivBidWalls" class="walls-list"><p class="empty-msg">Chargement…</p></div>
+              </div>
+              <div>
+                <h3 class="walls-title ask">Murs Ask (vendeurs)</h3>
+                <div id="derivAskWalls" class="walls-list"><p class="empty-msg">Chargement…</p></div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -499,7 +547,7 @@
             </div>
           </div>
 
-          <!-- FRÉQUENCE HISTORIQUE CONSTATÉE (v0.6.0 — strictement neutre, garde-fous Victor) -->
+          <!-- FRÉQUENCE HISTORIQUE CONSTATÉE (v0.7.0 — strictement neutre, garde-fous Victor) -->
           <div class="card freq-hist-card" id="freqHistCard">
             <div class="card-head">
               <h2>Fréquence historique constatée</h2>
@@ -552,6 +600,32 @@
 
         <!-- TAB 2: GARDE-FOU (CHECKLIST + RISQUE + CORRÉLATION + ANNONCES) -->
         <div class="tab-pane" id="tab-guard" role="tabpanel">
+          <!-- CONTRÔLE EXPRESS 4 POINTS AVANT ENTRÉE (v0.7.0) -->
+          <div class="card" id="expressCheckCard">
+            <div class="card-head">
+              <h2>Contrôle express avant entrée (4 pts)</h2>
+              <span id="expGlobalBadge" class="status-tag neutral">—</span>
+            </div>
+            <div class="express-list">
+              <div class="express-row">
+                <span class="express-k">1. Risque stop (vs 100 €)</span>
+                <strong id="expRiskVal" class="express-v">—</strong>
+              </div>
+              <div class="express-row">
+                <span class="express-k">2. Ratio gain/risque (R/R)</span>
+                <strong id="expRrVal" class="express-v">—</strong>
+              </div>
+              <div class="express-row">
+                <span class="express-k">3. Corrélation &amp; cumul</span>
+                <strong id="expCorrVal" class="express-v">—</strong>
+              </div>
+              <div class="express-row">
+                <span class="express-k">4. Annonces éco &lt; 24 h</span>
+                <strong id="expMacroVal" class="express-v">—</strong>
+              </div>
+            </div>
+            <p class="card-note">Garde-fou mathématique objectif · jamais un conseil d'achat ou de vente.</p>
+          </div>
           <!-- MA POSITION SUR LE GRAPHIQUE (LECTURE SEULE) -->
           <div class="card" id="positionCard">
             <div class="card-head">
@@ -767,11 +841,39 @@
         </div>
       </aside>
     </main>
+    <!-- MODALE SYNC iPad <-> iPhone (100 % LOCAL, ZERO REQUÊTE EXTERNE) -->
+    <div id="syncModal" class="sync-modal hidden" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle">
+      <div class="sync-modal-backdrop" id="syncModalBackdrop"></div>
+      <div class="sync-modal-card">
+        <div class="sync-modal-head">
+          <h2 id="syncModalTitle">⇄ Sync iPad ↔ iPhone (100 % local)</h2>
+          <button type="button" id="syncModalClose" class="btn-mini">✕</button>
+        </div>
+        <p class="sync-modal-sub">Scanne ce QR code avec ton autre appareil (ou copie le lien privé <code>#sync=</code>). Aucune donnée n'est envoyée sur un serveur.</p>
+        <div class="sync-qr-box">
+          <canvas id="syncQrCanvas" width="220" height="220" aria-label="QR Code de synchronisation locale"></canvas>
+          <span id="syncQrStatus" class="sync-qr-status">—</span>
+        </div>
+        <div class="sync-link-row">
+          <input id="syncLinkInput" type="text" readonly aria-label="Lien privé de synchronisation">
+          <button type="button" id="syncCopyBtn" class="btn-mini primary">📋 Copier</button>
+        </div>
+        <div class="sync-import-box">
+          <label for="syncImportInput">Importer manuellement un lien ou code <code>#sync=</code> :</label>
+          <div class="sync-link-row">
+            <input id="syncImportInput" type="text" placeholder="Coller https://…#sync=… ou le code">
+            <button type="button" id="syncImportBtn" class="btn-mini primary">Importer</button>
+          </div>
+          <span id="syncImportMsg" class="sync-import-msg"></span>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
-  <script src="freq_hist.js?v=0.6.0"></script>
-  <script src="lotb.js?v=0.6.0"></script>
-  <script src="app.js?v=0.6.0"></script>
+  <script src="freq_hist.js?v=0.7.0"></script>
+  <script src="lotb.js?v=0.7.0"></script>
+  <script src="v070.js?v=0.7.0"></script>
+  <script src="app.js?v=0.7.0"></script>
 </body>
 </html>
