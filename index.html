@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>PRISM Terminal · v0.7.0 (OKX)</title>
+  <title>PRISM Terminal · v0.8.0 (OKX)</title>
   <meta name="description" content="Terminal graphique crypto temps réel OKX — Indicateurs PRISM, ÉTAT N55, MTF, Funding, Garde-fou et Replay.">
   <meta name="theme-color" content="#0B111A">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="logo-prism.svg">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=0.7.0">
+  <link rel="stylesheet" href="styles.css?v=0.8.0">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -23,7 +23,7 @@
         <img src="logo-prism.svg" alt="Logo PRISM" class="brand-logo" width="32" height="32">
         <div class="brand-text">
           <span class="brand-title">PRISM Terminal</span>
-          <span class="brand-sub">v0.7.0 · Lecture seule OKX</span>
+          <span class="brand-sub">v0.8.0 · Lecture seule OKX</span>
         </div>
       </div>
 
@@ -64,10 +64,45 @@
           <button type="button" class="pill" data-view="bubbles">🫧 Bulles OKX</button>
         </div>
         <button id="replayToggleBtn" class="btn-action" title="Activer le mode Replay / Backtest visuel">⏮ Replay</button>
+        <div class="pill-group mode-switch" id="modeSwitch" role="group" aria-label="Mode d'affichage">
+          <button type="button" class="pill" data-mode="debutant" title="Interface simplifiée avec guide 3 étapes et lexique">Débutant</button>
+          <button type="button" class="pill active" data-mode="pro" title="Interface complète PRISM">Pro</button>
+        </div>
         <button id="syncModalBtn" class="btn-action" title="Synchroniser iPad ↔ iPhone par QR code local (0 €)">⇄ Sync</button>
         <button id="themeToggleBtn" class="btn-icon" title="Basculer thème sombre / clair" aria-label="Changer de thème">☀️</button>
       </div>
     </header>
+
+    <!-- MODE DÉBUTANT : PARCOURS GUIDÉ 3 ÉTAPES + LEXIQUE RAPIDE (v0.8.0) -->
+    <section id="beginnerGuideBar" class="beginner-guide-bar hidden" aria-label="Parcours guidé Mode Débutant">
+      <div class="beginner-steps">
+        <span class="beginner-badge">Mode Débutant</span>
+        <button type="button" class="step-chip" data-guide-step="1"><strong>1.</strong> Lire la tendance</button>
+        <button type="button" class="step-chip" data-guide-step="2"><strong>2.</strong> Repérer les zones clés</button>
+        <button type="button" class="step-chip" data-guide-step="3"><strong>3.</strong> Mesurer mon risque en €</button>
+      </div>
+      <div class="beginner-glossary" aria-label="Lexique pédagogique">
+        <span class="glossary-label">Lexique :</span>
+        <button type="button" class="glossary-pill" data-term="funding">Funding <span>?</span></button>
+        <button type="button" class="glossary-pill" data-term="levier">Levier <span>?</span></button>
+        <button type="button" class="glossary-pill" data-term="stop">Stop <span>?</span></button>
+        <button type="button" class="glossary-pill" data-term="liquidation">Liquidation <span>?</span></button>
+        <button type="button" class="glossary-pill" data-term="open_interest">Open Interest <span>?</span></button>
+        <button type="button" class="glossary-pill" data-term="rr">Ratio R/R <span>?</span></button>
+        <button type="button" class="glossary-pill" data-term="lotb">Lot B <span>?</span></button>
+        <button type="button" class="glossary-pill" data-term="volatilite">Volatilité <span>?</span></button>
+      </div>
+    </section>
+
+    <!-- POPOVER LEXIQUE PÉDAGOGIQUE (v0.8.0) -->
+    <div id="glossaryPopover" class="glossary-popover hidden" role="dialog" aria-label="Explication d'un terme">
+      <div class="glossary-pop-head">
+        <strong id="glossaryPopTitle">Terme</strong>
+        <button type="button" id="glossaryPopClose" class="btn-mini" aria-label="Fermer">✕</button>
+      </div>
+      <p id="glossaryPopShort" class="glossary-pop-short"></p>
+      <p id="glossaryPopDetail" class="glossary-pop-detail"></p>
+    </div>
 
     <!-- REPLAY BAR (Hidden unless Replay mode active) -->
     <section id="replayBar" class="replay-bar hidden" aria-label="Contrôles Replay">
@@ -250,6 +285,7 @@
       <aside class="sidebar">
         <nav class="side-tabs" role="tablist">
           <button class="side-tab active" data-tab="prism" role="tab" aria-selected="true">PRISM</button>
+          <button class="side-tab" data-tab="setups" role="tab" aria-selected="false">Mes setups <span id="setupsCountBadge" class="count-pill">0</span></button>
           <button class="side-tab" data-tab="lotb" role="tab" aria-selected="false">Lot B</button>
           <button class="side-tab" data-tab="deriv" role="tab" aria-selected="false">Dérivés</button>
           <button class="side-tab" data-tab="lists" role="tab" aria-selected="false">Listes</button>
@@ -257,6 +293,127 @@
           <button class="side-tab" data-tab="guard" role="tab" aria-selected="false">Garde-fou</button>
           <button class="side-tab" data-tab="journal" role="tab" aria-selected="false">Journal <span id="journalCountBadge" class="count-pill">0</span></button>
         </nav>
+
+        <!-- TAB MES SETUPS (v0.8.0 : Lecture factuelle du jour + Scénarios privés locaux) -->
+        <div class="tab-pane" id="tab-setups" role="tabpanel">
+          <div class="pedagogical-notice">
+            Constats factuels et outil pédagogique — aucun conseil en investissement. Tes scénarios privés restent 100 % locaux sur cet appareil (inclus dans la synchro QR).
+          </div>
+
+          <!-- SECTION A : LECTURE FACTUELLE DU JOUR -->
+          <div class="card" id="dailyReadingCard">
+            <div class="card-head">
+              <h2>Lecture factuelle du jour</h2>
+              <button type="button" id="dailyReadingRefreshBtn" class="btn-mini" title="Actualiser les données OKX">↻ Actualiser</button>
+            </div>
+            <p class="card-note">Résumé objectif en 3 lignes sur tes paires suivies (tendance 4H/1H/15m, <button type="button" class="inline-term" data-term="volatilite">volatilité ?</button>, <button type="button" class="inline-term" data-term="funding">funding ?</button> et niveaux clés observés).</p>
+            <div id="dailyReadingList" class="daily-reading-list">
+              <div class="daily-empty">Chargement de la lecture factuelle OKX…</div>
+            </div>
+          </div>
+
+          <!-- SECTION B : MES SCÉNARIOS PRIVÉS -->
+          <div class="card" id="privateSetupFormCard">
+            <div class="card-head">
+              <h2 id="setupFormTitle">Nouveau scénario privé</h2>
+              <span id="setupFormGlobalBadge" class="status-tag neutral">Brouillon</span>
+            </div>
+            <form id="privateSetupForm" class="setup-form" autocomplete="off">
+              <input type="hidden" id="setupEditId" value="">
+              <div class="setup-grid-2">
+                <label class="field-label">
+                  <span>Actif OKX</span>
+                  <input id="setupInstInput" type="text" list="setupInstList" value="BTC-USDT-SWAP" placeholder="ex. ENA-USDT-SWAP" required>
+                  <datalist id="setupInstList">
+                    <option value="BTC-USDT-SWAP"></option>
+                    <option value="ENA-USDT-SWAP"></option>
+                    <option value="XRP-USDT-SWAP"></option>
+                    <option value="ETH-USDT-SWAP"></option>
+                    <option value="SOL-USDT-SWAP"></option>
+                  </datalist>
+                </label>
+                <label class="field-label">
+                  <span>Sens envisagé</span>
+                  <select id="setupDirInput">
+                    <option value="HAUSSIER">Haussier</option>
+                    <option value="BAISSIER">Baissier</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="setup-grid-2">
+                <label class="field-label">
+                  <span>Zone surveillée (prix / min)</span>
+                  <input id="setupZoneMinInput" type="number" step="any" min="0" placeholder="ex. 0.1235" required>
+                </label>
+                <label class="field-label">
+                  <span>Zone max (optionnel)</span>
+                  <input id="setupZoneMaxInput" type="number" step="any" min="0" placeholder="fourchette">
+                </label>
+              </div>
+
+              <div class="setup-grid-2">
+                <label class="field-label">
+                  <span>Seuil d'invalidation <button type="button" class="inline-term" data-term="stop">?</button></span>
+                  <input id="setupInvInput" type="number" step="any" min="0" placeholder="ex. 0.1140" required>
+                </label>
+                <label class="field-label">
+                  <span>Objectif envisagé (TP)</span>
+                  <input id="setupTargetInput" type="number" step="any" min="0" placeholder="ex. 0.1450" required>
+                </label>
+              </div>
+
+              <div class="setup-grid-2">
+                <label class="field-label">
+                  <span>Budget de risque (€)</span>
+                  <input id="setupRiskInput" type="number" step="1" min="1" value="50" required>
+                </label>
+                <label class="field-label">
+                  <span>Note personnelle</span>
+                  <input id="setupNoteInput" type="text" maxlength="140" placeholder="ex. Attente clôture 15m">
+                </label>
+              </div>
+
+              <!-- CALCULS AUTOMATIQUES TEMPS RÉEL -->
+              <div class="setup-preview" id="setupLivePreview">
+                <div class="setup-preview-row">
+                  <span>Distance invalidation</span>
+                  <strong id="setupPrevStopDist">—</strong>
+                </div>
+                <div class="setup-preview-row">
+                  <span>Taille max calculée</span>
+                  <strong id="setupPrevMaxSize">—</strong>
+                </div>
+                <div class="setup-preview-row">
+                  <span>Ratio Gain / Risque <button type="button" class="inline-term" data-term="rr">?</button></span>
+                  <strong id="setupPrevRr">—</strong>
+                </div>
+                <div class="setup-checks-4" id="setupPrevChecks">
+                  <span class="chk-pill neutral" id="setupChkRisk">Risque ≤ 100 €</span>
+                  <span class="chk-pill neutral" id="setupChkRr">R/R ≥ 2</span>
+                  <span class="chk-pill neutral" id="setupChkCoh">Cohérence</span>
+                  <span class="chk-pill neutral" id="setupChkCorr">Exposition</span>
+                </div>
+              </div>
+
+              <div class="setup-form-actions">
+                <button type="submit" class="btn-mini primary" id="setupSaveBtn">Enregistrer le scénario</button>
+                <button type="button" class="btn-mini hidden" id="setupCancelEditBtn">Annuler</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- LISTE DES SCÉNARIOS PRIVÉS SAUVEGARDÉS -->
+          <div class="card" id="privateSetupsListCard">
+            <div class="card-head">
+              <h2>Mes scénarios enregistrés</h2>
+              <button type="button" id="setupClearPlotBtn" class="btn-mini hidden" title="Retirer le tracé du scénario sur le graphique">Masquer tracé</button>
+            </div>
+            <div id="privateSetupsList" class="private-setups-list">
+              <div class="daily-empty">Aucun scénario privé enregistré. Utilise le formulaire ci-dessus ou le bouton « Pré-remplir » d'une lecture du jour.</div>
+            </div>
+          </div>
+        </div>
 
         <!-- TAB LOT B NATIF (v0.7.0 : 5 indicateurs Pine v5 gelés) -->
         <div class="tab-pane" id="tab-lotb" role="tabpanel">
@@ -871,9 +1028,10 @@
   </div>
 
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
-  <script src="freq_hist.js?v=0.7.0"></script>
-  <script src="lotb.js?v=0.7.0"></script>
-  <script src="v070.js?v=0.7.0"></script>
-  <script src="app.js?v=0.7.0"></script>
+  <script src="freq_hist.js?v=0.8.0"></script>
+  <script src="lotb.js?v=0.8.0"></script>
+  <script src="v070.js?v=0.8.0"></script>
+  <script src="v080.js?v=0.8.0"></script>
+  <script src="app.js?v=0.8.0"></script>
 </body>
 </html>

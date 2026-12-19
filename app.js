@@ -18,7 +18,9 @@
     drawings: "prism_v03_drawings",
     flags: "prism_v052_flags",
     watchLevels: "prism_v052_watch_levels",
-    wlPrefs: "prism_v052_wl_prefs"
+    wlPrefs: "prism_v052_wl_prefs",
+    uiMode: "prism_v080_mode",
+    privateSetups: "prism_v080_private_setups"
   };
 
   const state = {
@@ -3294,6 +3296,7 @@
       updateN55UI(state.mtf["4H"]);
       updateMTFUI(state.mtf);
       if (typeof window.__prismUpdateV060 === "function") window.__prismUpdateV060();
+      if (typeof window.__prismUpdateV080OnAssetLoad === "function") window.__prismUpdateV080OnAssetLoad();
       renderCorrelationMatrix();
       generateCopilotAnalysis();
       refreshHistoricalFrequency(instId, tf, mainC);
@@ -5777,7 +5780,9 @@
       drawings: getSavedDrawingsMap(),
       favorites: favs,
       flags,
-      journal: getJournal()
+      journal: getJournal(),
+      mode: getUiMode(),
+      privateSetups: getPrivateSetups()
     };
   }
 
@@ -5823,10 +5828,22 @@
       }
       saveJournal(mergedJ);
     }
+    if (data.mode === "debutant" || data.mode === "pro") {
+      applyUiMode(data.mode);
+    }
+    if (Array.isArray(data.privateSetups) && data.privateSetups.length) {
+      const existingS = getPrivateSetups();
+      const byId = new Map(existingS.map(s => [s.id, s]));
+      for (const s of data.privateSetups) {
+        if (s && s.id) byId.set(String(s.id), s);
+      }
+      savePrivateSetups(Array.from(byId.values()));
+    }
     loadPositionInputsForAsset();
     renderManualDrawings();
     renderFavorites();
     updateExpressCheckUI();
+    if (typeof renderPrivateSetupsList === "function") renderPrivateSetupsList();
     return true;
   }
 
@@ -6088,6 +6105,607 @@
   }
 
 
+
+  // =========================================================================
+  // v0.8.0: MODE DÉBUTANT / PRO, LEXIQUE, ONGLET « MES SETUPS »
+  // =========================================================================
+  let setupPriceLines = [];
+  let activePlottedSetupId = null;
+  let dailyReadingsCache = { ts: 0, items: [] };
+  const livePriceByInst = {};
+
+  function getUiMode() {
+    const saved = localStorage.getItem(STORAGE_KEYS.uiMode);
+    return saved === "debutant" ? "debutant" : "pro";
+  }
+
+  function applyUiMode(mode) {
+    const m = mode === "debutant" ? "debutant" : "pro";
+    localStorage.setItem(STORAGE_KEYS.uiMode, m);
+    document.body.classList.toggle("mode-debutant", m === "debutant");
+    const guideBar = document.getElementById("beginnerGuideBar");
+    if (guideBar) guideBar.classList.toggle("hidden", m !== "debutant");
+
+    document.querySelectorAll("#modeSwitch .pill").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.mode === m);
+    });
+
+    // If switching to Débutant while on a hidden advanced tab, jump cleanly to "Mes setups"
+    if (m === "debutant") {
+      const activeTab = document.querySelector(".side-tab.active")?.dataset?.tab;
+      if (["lotb", "deriv", "lists", "copilot"].includes(activeTab)) {
+        document.querySelector('.side-tab[data-tab="setups"]')?.click();
+      }
+      // Ensure chart view is active (Bulles OKX hidden in beginner mode)
+      const bubbles = document.getElementById("bubblesView");
+      if (bubbles && !bubbles.classList.contains("hidden")) {
+        document.querySelector('#viewSwitch .pill[data-view="chart"]')?.click();
+      }
+    }
+    setTimeout(() => { window.dispatchEvent(new Event("resize")); }, 50);
+  }
+
+  function openGlossaryTerm(termKey) {
+    const V8 = window.PrismV080;
+    const pop = document.getElementById("glossaryPopover");
+    if (!V8 || !pop) return;
+    const entry = V8.GLOSSARY_FR[termKey];
+    if (!entry) return;
+    const t = document.getElementById("glossaryPopTitle");
+    const s = document.getElementById("glossaryPopShort");
+    const d = document.getElementById("glossaryPopDetail");
+    if (t) t.textContent = entry.term;
+    if (s) s.textContent = entry.short;
+    if (d) d.textContent = entry.detail;
+    pop.classList.remove("hidden");
+  }
+
+  function getPrivateSetups() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(STORAGE_KEYS.privateSetups) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function savePrivateSetups(list) {
+    localStorage.setItem(STORAGE_KEYS.privateSetups, JSON.stringify(Array.isArray(list) ? list : []));
+    updateSetupsCountBadge();
+  }
+
+  function updateSetupsCountBadge() {
+    const el = document.getElementById("setupsCountBadge");
+    if (el) el.textContent = String(getPrivateSetups().length);
+  }
+
+  function escapeHtmlV080(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function clearSetupLines() {
+    if (candleSeries && setupPriceLines.length) {
+      for (const pl of setupPriceLines) {
+        try { candleSeries.removePriceLine(pl); } catch (_) {}
+      }
+    }
+    setupPriceLines = [];
+    const clrBtn = document.getElementById("setupClearPlotBtn");
+    if (clrBtn) clrBtn.classList.toggle("hidden", !activePlottedSetupId);
+  }
+
+  function plotSetupOnChart(setup) {
+    clearSetupLines();
+    if (!setup || !candleSeries) return;
+    if (setup.instId !== state.instId) return;
+
+    const zMin = Number(setup.zoneMin);
+    const zMax = setup.zoneMax !== null && setup.zoneMax !== undefined ? Number(setup.zoneMax) : null;
+    const inv = Number(setup.invalidation);
+    const tp = Number(setup.target);
+
+    if (Number.isFinite(zMin) && zMin > 0) {
+      setupPriceLines.push(candleSeries.createPriceLine({
+        price: zMin,
+        color: "#F59E0B",
+        lineWidth: 2,
+        lineStyle: 1,
+        axisLabelVisible: true,
+        title: Number.isFinite(zMax) && zMax > 0 ? "SETUP ZONE MIN" : "SETUP ZONE"
+      }));
+    }
+    if (Number.isFinite(zMax) && zMax > 0 && zMax !== zMin) {
+      setupPriceLines.push(candleSeries.createPriceLine({
+        price: zMax,
+        color: "#F59E0B",
+        lineWidth: 1,
+        lineStyle: 1,
+        axisLabelVisible: true,
+        title: "SETUP ZONE MAX"
+      }));
+    }
+    if (Number.isFinite(inv) && inv > 0) {
+      setupPriceLines.push(candleSeries.createPriceLine({
+        price: inv,
+        color: "#FB7185",
+        lineWidth: 2,
+        lineStyle: 3,
+        axisLabelVisible: true,
+        title: "SETUP INVAL."
+      }));
+    }
+    if (Number.isFinite(tp) && tp > 0) {
+      setupPriceLines.push(candleSeries.createPriceLine({
+        price: tp,
+        color: "#34D399",
+        lineWidth: 2,
+        lineStyle: 3,
+        axisLabelVisible: true,
+        title: "SETUP OBJ."
+      }));
+    }
+    const clrBtn = document.getElementById("setupClearPlotBtn");
+    if (clrBtn) clrBtn.classList.remove("hidden");
+  }
+
+  function getWatchedSetupPairs() {
+    let favs = [];
+    try { favs = JSON.parse(localStorage.getItem(STORAGE_KEYS.favorites) || "[]"); } catch (_) {}
+    const merged = [state.instId, ...CORE_ASSETS, ...(Array.isArray(favs) ? favs : []), "ETH-USDT-SWAP", "SOL-USDT-SWAP"];
+    const uniq = [];
+    for (const p of merged) {
+      if (typeof p === "string" && p.includes("-") && !uniq.includes(p)) uniq.push(p);
+      if (uniq.length >= 5) break;
+    }
+    return uniq;
+  }
+
+  async function refreshDailyReading(force) {
+    const V8 = window.PrismV080;
+    const container = document.getElementById("dailyReadingList");
+    if (!V8 || !container) return;
+
+    const now = Date.now();
+    if (!force && dailyReadingsCache.items.length > 0 && (now - dailyReadingsCache.ts) < 60000) {
+      renderDailyReadingCards(dailyReadingsCache.items);
+      return;
+    }
+
+    container.innerHTML = '<div class="daily-empty">Chargement de la lecture factuelle OKX…</div>';
+    const pairs = getWatchedSetupPairs();
+
+    const results = await Promise.all(pairs.map(async (instId) => {
+      try {
+        if (instId === state.instId && state.mtf && state.mtf["4H"]?.length && state.mtf["1H"]?.length && state.mtf["15m"]?.length) {
+          const reading = V8.computeDailyReading({
+            instId,
+            candles4H: state.mtf["4H"],
+            candles1H: state.mtf["1H"],
+            candles15m: state.mtf["15m"],
+            ticker: state.ticker,
+            funding: state.funding,
+            nowMs: now
+          });
+          if (Number.isFinite(reading.lastPrice)) livePriceByInst[instId] = reading.lastPrice;
+          return reading;
+        }
+        const [c4h, c1h, c15, tk, fund] = await Promise.all([
+          fetchOkxCandles(instId, "4H", 1).catch(() => []),
+          fetchOkxCandles(instId, "1H", 1).catch(() => []),
+          fetchOkxCandles(instId, "15m", 1).catch(() => []),
+          fetchOkxTicker(instId).catch(() => null),
+          fetchOkxFunding(instId).catch(() => null)
+        ]);
+        const reading = V8.computeDailyReading({
+          instId,
+          candles4H: c4h,
+          candles1H: c1h,
+          candles15m: c15,
+          ticker: tk,
+          funding: fund,
+          nowMs: now
+        });
+        if (Number.isFinite(reading.lastPrice)) livePriceByInst[instId] = reading.lastPrice;
+        return reading;
+      } catch (_) {
+        return null;
+      }
+    }));
+
+    const items = results.filter(Boolean);
+    dailyReadingsCache = { ts: Date.now(), items };
+    renderDailyReadingCards(items);
+    renderPrivateSetupsList();
+  }
+
+  function renderDailyReadingCards(items) {
+    const V8 = window.PrismV080;
+    const container = document.getElementById("dailyReadingList");
+    if (!V8 || !container) return;
+    if (!items || !items.length) {
+      container.innerHTML = '<div class="daily-empty">Impossible de charger les données OKX pour le moment. Clique sur « Actualiser ».</div>';
+      return;
+    }
+
+    const tfClass = (t) => t === "Haussier" ? "bull" : (t === "Baissier" ? "bear" : "");
+    container.innerHTML = items.map((r) => {
+      const px = r.lastPrice !== null ? V8.formatSmartPrice(r.lastPrice) : "—";
+      return `<div class="daily-card" data-inst="${escapeHtmlV080(r.instId)}">
+        <div class="daily-card-head">
+          <div class="daily-pair">
+            <span>${escapeHtmlV080(r.symbol)}</span>
+            <span class="daily-price">${escapeHtmlV080(px)}</span>
+          </div>
+          <span class="status-tag ${escapeHtmlV080(r.readabilityClass)}">${escapeHtmlV080(r.readability)}</span>
+        </div>
+        <div class="daily-tf-row">
+          <span class="tf-chip ${tfClass(r.trends["4H"])}">4H : ${escapeHtmlV080(r.trends["4H"])}</span>
+          <span class="tf-chip ${tfClass(r.trends["1H"])}">1H : ${escapeHtmlV080(r.trends["1H"])}</span>
+          <span class="tf-chip ${tfClass(r.trends["15m"])}">15m : ${escapeHtmlV080(r.trends["15m"])}</span>
+        </div>
+        <ul class="daily-lines">
+          ${r.summaryLines.map(line => "<li>" + escapeHtmlV080(line) + "</li>").join("")}
+        </ul>
+        <div class="daily-actions">
+          <button type="button" class="btn-mini primary daily-prefill-btn" data-inst="${escapeHtmlV080(r.instId)}">Pré-remplir un scénario</button>
+          <button type="button" class="btn-mini daily-chart-btn" data-inst="${escapeHtmlV080(r.instId)}">Voir le graphique</button>
+        </div>
+      </div>`;
+    }).join("");
+
+    container.querySelectorAll(".daily-chart-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const inst = btn.dataset.inst;
+        if (inst) loadAssetAndTimeframe(inst, state.tf);
+      });
+    });
+
+    container.querySelectorAll(".daily-prefill-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const inst = btn.dataset.inst;
+        const item = items.find(x => x.instId === inst);
+        if (!item) return;
+        prefillSetupFormFromReading(item);
+      });
+    });
+  }
+
+  function prefillSetupFormFromReading(reading) {
+    const V8 = window.PrismV080;
+    if (!V8 || !reading) return;
+    const isBear = reading.trends["4H"] === "Baissier" && reading.trends["1H"] === "Baissier";
+    const dir = isBear ? "BAISSIER" : "HAUSSIER";
+    const px = reading.lastPrice;
+    const low = reading.levels.lowZone;
+    const high = reading.levels.highZone;
+
+    const setVal = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.value = val;
+    };
+
+    setVal("setupEditId", "");
+    setVal("setupInstInput", reading.instId);
+    setVal("setupDirInput", dir);
+    if (Number.isFinite(px)) {
+      setVal("setupZoneMinInput", V8.formatSmartPrice(px));
+      setVal("setupZoneMaxInput", "");
+      if (dir === "HAUSSIER") {
+        const inv = Number.isFinite(reading.levels.invalidationBull) && reading.levels.invalidationBull < px
+          ? reading.levels.invalidationBull : px * 0.97;
+        const tp = Number.isFinite(high) && high > px ? high : px * 1.06;
+        setVal("setupInvInput", V8.formatSmartPrice(inv));
+        setVal("setupTargetInput", V8.formatSmartPrice(tp));
+      } else {
+        const inv = Number.isFinite(reading.levels.invalidationBear) && reading.levels.invalidationBear > px
+          ? reading.levels.invalidationBear : px * 1.03;
+        const tp = Number.isFinite(low) && low < px ? low : px * 0.94;
+        setVal("setupInvInput", V8.formatSmartPrice(inv));
+        setVal("setupTargetInput", V8.formatSmartPrice(tp));
+      }
+    }
+    setVal("setupNoteInput", "Pré-rempli depuis niveaux 4H observés — à ajuster");
+    document.getElementById("setupFormTitle").textContent = "Nouveau scénario privé";
+    document.getElementById("setupCancelEditBtn")?.classList.add("hidden");
+    updateSetupFormPreview();
+    document.getElementById("privateSetupFormCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function readSetupFormDraft() {
+    let inst = String(document.getElementById("setupInstInput")?.value || state.instId).trim().toUpperCase();
+    if (inst && !inst.includes("-")) inst = inst + "-USDT-SWAP";
+    return {
+      id: document.getElementById("setupEditId")?.value || "",
+      instId: inst,
+      direction: document.getElementById("setupDirInput")?.value || "HAUSSIER",
+      zoneMin: document.getElementById("setupZoneMinInput")?.value,
+      zoneMax: document.getElementById("setupZoneMaxInput")?.value,
+      invalidation: document.getElementById("setupInvInput")?.value,
+      target: document.getElementById("setupTargetInput")?.value,
+      riskBudgetEur: document.getElementById("setupRiskInput")?.value || 50,
+      note: document.getElementById("setupNoteInput")?.value || ""
+    };
+  }
+
+  function updateSetupFormPreview() {
+    const V8 = window.PrismV080;
+    if (!V8) return;
+    const draft = readSetupFormDraft();
+    const m = V8.computePrivateSetupMetrics(draft, {
+      ceilingEur: 100,
+      existingPositions: getSavedPositions()
+    });
+
+    const setT = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    setT("setupPrevStopDist", m.stopDistPct !== null ? m.stopDistPct.toFixed(2) + " %" : "—");
+    setT("setupPrevMaxSize", m.maxPositionNotionalEur !== null
+      ? (m.maxPositionNotionalEur.toFixed(0) + " € (" + m.maxPositionUnits.toFixed(m.maxPositionUnits >= 10 ? 1 : 4) + " u.)")
+      : "—");
+    setT("setupPrevRr", m.rr !== null ? "1 : " + m.rr.toFixed(2) : "—");
+
+    const setPill = (id, chk, shortLabel) => {
+      const el = document.getElementById(id);
+      if (!el || !chk) return;
+      el.className = "chk-pill " + chk.status;
+      el.title = chk.label;
+      el.textContent = shortLabel;
+    };
+    setPill("setupChkRisk", m.checks.risk, "Risque : " + (m.checks.risk.status === "ok" ? "OK" : "> 100 €"));
+    setPill("setupChkRr", m.checks.rr, m.rr !== null ? "R/R 1:" + m.rr.toFixed(1) : "R/R n.d.");
+    setPill("setupChkCoh", m.checks.coherence, m.coherent ? "Cohérent" : "À vérifier");
+    setPill("setupChkCorr", m.checks.correlation, m.checks.correlation.status === "ok" ? "Exposition OK" : "Exposition !");
+
+    const badge = document.getElementById("setupFormGlobalBadge");
+    if (badge) {
+      badge.textContent = m.globalLabel;
+      badge.className = "status-tag " + (m.globalStatus === "ok" ? "bull" : (m.globalStatus === "danger" ? "bear" : (m.globalStatus === "warn" ? "warn" : "neutral")));
+    }
+  }
+
+  function renderPrivateSetupsList() {
+    const V8 = window.PrismV080;
+    const listEl = document.getElementById("privateSetupsList");
+    if (!V8 || !listEl) return;
+    const setups = getPrivateSetups();
+    updateSetupsCountBadge();
+
+    if (!setups.length) {
+      listEl.innerHTML = '<div class="daily-empty">Aucun scénario privé enregistré. Utilise le formulaire ci-dessus ou le bouton « Pré-remplir » d\'une lecture du jour.</div>';
+      return;
+    }
+
+    const activePx = state.ticker && Number.isFinite(Number(state.ticker.last))
+      ? Number(state.ticker.last)
+      : (state.candles.length ? state.candles[state.candles.length - 1].close : NaN);
+    if (Number.isFinite(activePx)) livePriceByInst[state.instId] = activePx;
+
+    const existingPos = getSavedPositions();
+    listEl.innerHTML = setups.map((s) => {
+      const m = V8.computePrivateSetupMetrics(s, { ceilingEur: 100, existingPositions: existingPos });
+      const curPx = livePriceByInst[s.instId];
+      const prox = V8.computeSetupProximity(s, curPx);
+      const isPlotted = activePlottedSetupId === s.id;
+      const dirTag = s.direction === "BAISSIER"
+        ? '<span class="status-tag bear">Baissier</span>'
+        : '<span class="status-tag bull">Haussier</span>';
+      const zoneTxt = (Number.isFinite(Number(s.zoneMax)) && Number(s.zoneMax) > 0)
+        ? V8.formatSmartPrice(Number(s.zoneMin)) + " – " + V8.formatSmartPrice(Number(s.zoneMax))
+        : V8.formatSmartPrice(Number(s.zoneMin));
+
+      return `<div class="setup-item ${isPlotted ? "plotted" : ""}" data-id="${escapeHtmlV080(s.id)}">
+        <div class="setup-item-head">
+          <div class="setup-item-title">
+            <span>${escapeHtmlV080(s.instId.replace("-USDT-SWAP", ""))}</span>
+            ${dirTag}
+          </div>
+          <span class="prox-badge ${escapeHtmlV080(prox.status)}">${escapeHtmlV080(prox.label)}</span>
+        </div>
+        <div class="setup-metrics-grid">
+          <div><span>Zone</span><strong>${escapeHtmlV080(zoneTxt)}</strong></div>
+          <div><span>Invalidation</span><strong>${escapeHtmlV080(V8.formatSmartPrice(Number(s.invalidation)))}</strong></div>
+          <div><span>Objectif</span><strong>${escapeHtmlV080(V8.formatSmartPrice(Number(s.target)))}</strong></div>
+          <div><span>Budget risque</span><strong>${escapeHtmlV080(String(s.riskBudgetEur))} €</strong></div>
+          <div><span>Taille max</span><strong>${m.maxPositionNotionalEur !== null ? m.maxPositionNotionalEur.toFixed(0) + " €" : "—"}</strong></div>
+          <div><span>R/R · Contrôle</span><strong>${m.rr !== null ? "1:" + m.rr.toFixed(2) : "—"} · ${m.okCount}/4</strong></div>
+        </div>
+        ${s.note ? '<p class="setup-note">' + escapeHtmlV080(s.note) + "</p>" : ""}
+        <div class="setup-item-actions">
+          <button type="button" class="btn-mini primary setup-plot-btn" data-id="${escapeHtmlV080(s.id)}">${isPlotted ? "Masquer du graphique" : "Tracer sur le graphique"}</button>
+          <button type="button" class="btn-mini setup-edit-btn" data-id="${escapeHtmlV080(s.id)}">Modifier</button>
+          <button type="button" class="btn-mini danger setup-del-btn" data-id="${escapeHtmlV080(s.id)}">Supprimer</button>
+        </div>
+      </div>`;
+    }).join("");
+
+    listEl.querySelectorAll(".setup-plot-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.id;
+        if (activePlottedSetupId === id) {
+          activePlottedSetupId = null;
+          clearSetupLines();
+          renderPrivateSetupsList();
+          return;
+        }
+        const setup = getPrivateSetups().find(x => x.id === id);
+        if (!setup) return;
+        activePlottedSetupId = id;
+        if (setup.instId !== state.instId) {
+          loadAssetAndTimeframe(setup.instId, state.tf);
+        } else {
+          plotSetupOnChart(setup);
+        }
+        renderPrivateSetupsList();
+        showPosImportToast("Scénario tracé sur le graphique");
+      });
+    });
+
+    listEl.querySelectorAll(".setup-edit-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const setup = getPrivateSetups().find(x => x.id === btn.dataset.id);
+        if (!setup) return;
+        const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+        setVal("setupEditId", setup.id);
+        setVal("setupInstInput", setup.instId);
+        setVal("setupDirInput", setup.direction);
+        setVal("setupZoneMinInput", setup.zoneMin);
+        setVal("setupZoneMaxInput", setup.zoneMax ?? "");
+        setVal("setupInvInput", setup.invalidation);
+        setVal("setupTargetInput", setup.target);
+        setVal("setupRiskInput", setup.riskBudgetEur);
+        setVal("setupNoteInput", setup.note || "");
+        document.getElementById("setupFormTitle").textContent = "Modifier le scénario privé";
+        document.getElementById("setupCancelEditBtn")?.classList.remove("hidden");
+        updateSetupFormPreview();
+        document.getElementById("privateSetupFormCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
+
+    listEl.querySelectorAll(".setup-del-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.id;
+        const next = getPrivateSetups().filter(x => x.id !== id);
+        if (activePlottedSetupId === id) {
+          activePlottedSetupId = null;
+          clearSetupLines();
+        }
+        savePrivateSetups(next);
+        renderPrivateSetupsList();
+      });
+    });
+  }
+
+  window.__prismUpdateV080OnAssetLoad = function () {
+    const instInput = document.getElementById("setupInstInput");
+    if (instInput && !document.getElementById("setupEditId")?.value) {
+      instInput.value = state.instId;
+    }
+    if (state.ticker && Number.isFinite(Number(state.ticker.last))) {
+      livePriceByInst[state.instId] = Number(state.ticker.last);
+    }
+    if (activePlottedSetupId) {
+      const setup = getPrivateSetups().find(x => x.id === activePlottedSetupId);
+      if (setup && setup.instId === state.instId) {
+        plotSetupOnChart(setup);
+      } else {
+        clearSetupLines();
+      }
+    }
+    renderPrivateSetupsList();
+  };
+
+  function initV080Bindings() {
+    // 1. Mode Débutant / Pro toggle
+    document.querySelectorAll("#modeSwitch .pill").forEach((btn) => {
+      btn.addEventListener("click", () => applyUiMode(btn.dataset.mode));
+    });
+    applyUiMode(getUiMode());
+
+    // 2. Beginner 3-step guided buttons
+    document.querySelectorAll(".step-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const step = btn.dataset.guideStep;
+        document.querySelector('.side-tab[data-tab="setups"]')?.click();
+        if (step === "1" || step === "2") {
+          document.getElementById("dailyReadingCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        } else if (step === "3") {
+          document.getElementById("privateSetupFormCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          document.getElementById("setupRiskInput")?.focus();
+        }
+      });
+    });
+
+    // 3. Glossary pills & inline terms
+    document.addEventListener("click", (e) => {
+      const pill = e.target.closest(".glossary-pill, .inline-term");
+      if (pill && pill.dataset.term) {
+        e.preventDefault();
+        openGlossaryTerm(pill.dataset.term);
+        return;
+      }
+      const pop = document.getElementById("glossaryPopover");
+      if (pop && !pop.classList.contains("hidden") && !pop.contains(e.target)) {
+        pop.classList.add("hidden");
+      }
+    });
+    document.getElementById("glossaryPopClose")?.addEventListener("click", () => {
+      document.getElementById("glossaryPopover")?.classList.add("hidden");
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") document.getElementById("glossaryPopover")?.classList.add("hidden");
+    });
+
+    // 4. Tab "Mes setups" activation & refresh
+    document.querySelector('.side-tab[data-tab="setups"]')?.addEventListener("click", () => {
+      refreshDailyReading(false);
+      updateSetupFormPreview();
+      renderPrivateSetupsList();
+    });
+    document.getElementById("dailyReadingRefreshBtn")?.addEventListener("click", () => refreshDailyReading(true));
+    document.getElementById("setupClearPlotBtn")?.addEventListener("click", () => {
+      activePlottedSetupId = null;
+      clearSetupLines();
+      renderPrivateSetupsList();
+    });
+
+    // 5. Private setup form live preview & submit
+    const form = document.getElementById("privateSetupForm");
+    if (form) {
+      form.addEventListener("input", updateSetupFormPreview);
+      form.addEventListener("change", updateSetupFormPreview);
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const V8 = window.PrismV080;
+        if (!V8) return;
+        const draft = readSetupFormDraft();
+        const normalized = V8.normalizePrivateSetup(draft);
+        if (!Number.isFinite(normalized.zoneMin) || !Number.isFinite(normalized.invalidation) || !Number.isFinite(normalized.target)) {
+          showPosImportToast("Renseigne la zone, l'invalidation et l'objectif");
+          return;
+        }
+        const list = getPrivateSetups();
+        const idx = draft.id ? list.findIndex(x => x.id === draft.id) : -1;
+        if (idx >= 0) {
+          normalized.id = draft.id;
+          list[idx] = normalized;
+        } else {
+          list.unshift(normalized);
+        }
+        savePrivateSetups(list);
+        form.reset();
+        document.getElementById("setupEditId").value = "";
+        document.getElementById("setupInstInput").value = state.instId;
+        document.getElementById("setupRiskInput").value = "50";
+        document.getElementById("setupFormTitle").textContent = "Nouveau scénario privé";
+        document.getElementById("setupCancelEditBtn")?.classList.add("hidden");
+        updateSetupFormPreview();
+        renderPrivateSetupsList();
+        if (activePlottedSetupId === normalized.id && normalized.instId === state.instId) {
+          plotSetupOnChart(normalized);
+        }
+        showPosImportToast("Scénario privé enregistré en local");
+      });
+    }
+
+    document.getElementById("setupCancelEditBtn")?.addEventListener("click", () => {
+      document.getElementById("privateSetupForm")?.reset();
+      document.getElementById("setupEditId").value = "";
+      document.getElementById("setupInstInput").value = state.instId;
+      document.getElementById("setupRiskInput").value = "50";
+      document.getElementById("setupFormTitle").textContent = "Nouveau scénario privé";
+      document.getElementById("setupCancelEditBtn")?.classList.add("hidden");
+      updateSetupFormPreview();
+    });
+
+    updateSetupsCountBadge();
+    updateSetupFormPreview();
+    renderPrivateSetupsList();
+  }
+
+
   // Boot
   document.addEventListener("DOMContentLoaded", () => {
     initCharts();
@@ -6098,6 +6716,7 @@
     initV052Modules();
     initV060Bindings();
     initV070Bindings();
+    initV080Bindings();
     importSyncFromHash();
     updateClockAndSession();
     setInterval(updateClockAndSession, 1000);

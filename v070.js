@@ -359,6 +359,20 @@
         }))
       : [];
 
+    const compactSetups = Array.isArray(d.privateSetups)
+      ? d.privateSetups.slice(0, 10).map(s => ({
+          id: String(s.id || "").slice(0, 24),
+          i: String(s.instId || "BTC-USDT-SWAP"),
+          d: String(s.direction || "HAUSSIER").toUpperCase() === "BAISSIER" ? "B" : "H",
+          z1: Number(s.zoneMin),
+          z2: (s.zoneMax !== null && s.zoneMax !== undefined && Number.isFinite(Number(s.zoneMax))) ? Number(s.zoneMax) : null,
+          inv: Number(s.invalidation),
+          tp: Number(s.target),
+          r: Number(s.riskBudgetEur) || 50,
+          n: String(s.note || "").slice(0, 60)
+        }))
+      : [];
+
     const payload = {
       v: 1,
       p: d.positions && typeof d.positions === "object" ? d.positions : {},
@@ -367,6 +381,12 @@
       fl: d.flags && typeof d.flags === "object" ? d.flags : {},
       j: compactJournal
     };
+    if (d.mode === "debutant" || d.mode === "pro") {
+      payload.m = d.mode === "debutant" ? "d" : "p";
+    }
+    if (compactSetups.length > 0) {
+      payload.ps = compactSetups;
+    }
 
     let encoded = toBase64Url(JSON.stringify(payload));
     let truncated = false;
@@ -383,6 +403,11 @@
         if (Array.isArray(payload.d[k])) trimmedD[k] = payload.d[k].slice(-4);
       }
       payload.d = trimmedD;
+      encoded = toBase64Url(JSON.stringify(payload));
+      truncated = true;
+    }
+    if (encoded.length > limit && Array.isArray(payload.ps) && payload.ps.length > 0) {
+      payload.ps = payload.ps.slice(0, 5).map(s => Object.assign({}, s, { n: "" }));
       encoded = toBase64Url(JSON.stringify(payload));
       truncated = true;
     }
@@ -412,6 +437,24 @@
       if (!parsed || typeof parsed !== "object" || parsed.v !== 1) {
         return { ok: false, error: "Version de synchronisation non reconnue." };
       }
+      const decodedSetups = Array.isArray(parsed.ps)
+        ? parsed.ps.filter(x => x && typeof x === "object").map(s => ({
+            id: String(s.id || ("setup_" + Date.now())),
+            instId: String(s.i || s.instId || "BTC-USDT-SWAP"),
+            direction: (s.d === "B" || String(s.direction || "").toUpperCase() === "BAISSIER") ? "BAISSIER" : "HAUSSIER",
+            zoneMin: Number(s.z1 ?? s.zoneMin),
+            zoneMax: (s.z2 !== null && s.z2 !== undefined) ? Number(s.z2) : (s.zoneMax ?? null),
+            invalidation: Number(s.inv ?? s.invalidation),
+            target: Number(s.tp ?? s.target),
+            riskBudgetEur: Number(s.r ?? s.riskBudgetEur) || 50,
+            note: String(s.n ?? s.note ?? ""),
+            updatedAt: Date.now()
+          }))
+        : [];
+      const decodedMode = parsed.m === "d" || parsed.m === "debutant"
+        ? "debutant"
+        : (parsed.m === "p" || parsed.m === "pro" ? "pro" : null);
+
       return {
         ok: true,
         data: {
@@ -419,7 +462,9 @@
           drawings: parsed.d && typeof parsed.d === "object" && !Array.isArray(parsed.d) ? parsed.d : {},
           favorites: Array.isArray(parsed.f) ? parsed.f.filter(x => typeof x === "string") : [],
           flags: parsed.fl && typeof parsed.fl === "object" && !Array.isArray(parsed.fl) ? parsed.fl : {},
-          journal: Array.isArray(parsed.j) ? parsed.j : []
+          journal: Array.isArray(parsed.j) ? parsed.j : [],
+          mode: decodedMode,
+          privateSetups: decodedSetups
         }
       };
     } catch (e) {
