@@ -5483,7 +5483,7 @@
       div.style.height = h + "px";
       const lbl = document.createElement("span");
       lbl.className = "zone-band-label";
-      lbl.textContent = `Zone ${fmtPrice(lo)} – ${fmtPrice(hi)}`;
+      lbl.textContent = `Zone ${fmtPx(lo)} – ${fmtPx(hi)}`;
       div.appendChild(lbl);
       layer.appendChild(div);
     }
@@ -5555,10 +5555,10 @@
     // 3. NIVEAUX v4.9
     const niv = LB.computeNiveaux(cMain, c1D);
     state.latestLotBNiveaux = niv;
-    setText("lotbNivPdh", niv.pdh !== null ? fmtPrice(niv.pdh) : "n.d.");
-    setText("lotbNivPdl", niv.pdl !== null ? fmtPrice(niv.pdl) : "n.d.");
-    setText("lotbNivMonth", niv.prevMonthClose !== null ? `${fmtPrice(niv.prevMonthClose)} (${niv.prevMonthLabel})` : "n.d.");
-    setText("lotbNivRounds", niv.roundLevels.length ? niv.roundLevels.map(r => fmtPrice(r.price)).join(" / ") : "n.d.");
+    setText("lotbNivPdh", niv.pdh !== null ? fmtPx(niv.pdh) : "n.d.");
+    setText("lotbNivPdl", niv.pdl !== null ? fmtPx(niv.pdl) : "n.d.");
+    setText("lotbNivMonth", niv.prevMonthClose !== null ? `${fmtPx(niv.prevMonthClose)} (${niv.prevMonthLabel})` : "n.d.");
+    setText("lotbNivRounds", niv.roundLevels.length ? niv.roundLevels.map(r => fmtPx(r.price)).join(" / ") : "n.d.");
     const nivList = document.getElementById("lotbNivPivotsList");
     if (nivList) {
       const pivRows = niv.allLevels.filter(l => l.type === "pivot_high" || l.type === "pivot_low").slice(0, 8);
@@ -5566,7 +5566,7 @@
         nivList.innerHTML = '<p class="empty-msg">Aucun pivot 10/10 confirmé sur cette fenêtre.</p>';
       } else {
         nivList.innerHTML = pivRows.map(l =>
-          `<div class="lotb-lvl-row"><span class="lotb-lvl-lbl"><span class="lotb-lvl-dot" style="background:${l.color}"></span>${l.label}</span><span class="lotb-lvl-price">${fmtPrice(l.price)}</span><span class="lotb-lvl-side">${l.side}</span></div>`
+          `<div class="lotb-lvl-row"><span class="lotb-lvl-lbl"><span class="lotb-lvl-dot" style="background:${l.color}"></span>${l.label}</span><span class="lotb-lvl-price">${fmtPx(l.price)}</span><span class="lotb-lvl-side">${l.side}</span></div>`
         ).join("");
       }
     }
@@ -5634,13 +5634,13 @@
       const el = document.getElementById("dual4hOhlc");
       if (!el || !p || !p.seriesData) return;
       const bar = p.seriesData.get(dualSeries4H);
-      if (bar) el.textContent = `O ${fmtPrice(bar.open)} · H ${fmtPrice(bar.high)} · B ${fmtPrice(bar.low)} · C ${fmtPrice(bar.close)}`;
+      if (bar) el.textContent = `O ${fmtPx(bar.open)} · H ${fmtPx(bar.high)} · B ${fmtPx(bar.low)} · C ${fmtPx(bar.close)}`;
     });
     dualChart15m.subscribeCrosshairMove((p) => {
       const el = document.getElementById("dual15mOhlc");
       if (!el || !p || !p.seriesData) return;
       const bar = p.seriesData.get(dualSeries15m);
-      if (bar) el.textContent = `O ${fmtPrice(bar.open)} · H ${fmtPrice(bar.high)} · B ${fmtPrice(bar.low)} · C ${fmtPrice(bar.close)}`;
+      if (bar) el.textContent = `O ${fmtPx(bar.open)} · H ${fmtPx(bar.high)} · B ${fmtPx(bar.low)} · C ${fmtPx(bar.close)}`;
     });
 
     const ro = new ResizeObserver(() => {
@@ -5668,7 +5668,7 @@
       e50Series.setData(candles.map((x, i) => e50[i] !== null ? { time: x.time, value: e50[i] } : null).filter(Boolean));
       const last = candles[candles.length - 1];
       const el = document.getElementById(ohlcId);
-      if (el && last) el.textContent = `${state.instId.replace("-USDT-SWAP", "")} · C ${fmtPrice(last.close)}`;
+      if (el && last) el.textContent = `${state.instId.replace("-USDT-SWAP", "")} · C ${fmtPx(last.close)}`;
     };
 
     fillPane((state.mtf && state.mtf["4H"]) || [], dualSeries4H, dualEma20_4H, dualEma50_4H, "dual4hOhlc");
