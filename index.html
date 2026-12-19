@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>PRISM Terminal · v0.5.5 (OKX)</title>
+  <title>PRISM Terminal · v0.6.0 (OKX)</title>
   <meta name="description" content="Terminal graphique crypto temps réel OKX — Indicateurs PRISM, ÉTAT N55, MTF, Funding, Garde-fou et Replay.">
   <meta name="theme-color" content="#0B111A">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="logo-prism.svg">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=0.5.5">
+  <link rel="stylesheet" href="styles.css?v=0.6.0">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -23,7 +23,7 @@
         <img src="logo-prism.svg" alt="Logo PRISM" class="brand-logo" width="32" height="32">
         <div class="brand-text">
           <span class="brand-title">PRISM Terminal</span>
-          <span class="brand-sub">v0.5.5 · Lecture seule OKX</span>
+          <span class="brand-sub">v0.6.0 · Lecture seule OKX</span>
         </div>
       </div>
 
@@ -169,6 +169,8 @@
             <label class="toggle-chip"><input type="checkbox" id="toggleSR" checked> <span>Pivots S/R</span></label>
             <label class="toggle-chip"><input type="checkbox" id="toggleSessions" checked> <span>Sessions</span></label>
             <label class="toggle-chip" title="Afficher / masquer les lignes Seuil de confirmation et Invalidation (Retournement MTF v3)"><input type="checkbox" id="toggleRetLevels" checked> <span>Conf./Inval.</span></label>
+            <label class="toggle-chip" title="Afficher / masquer les repères NIVEAUX v4.9 (Lot B)"><input type="checkbox" id="toggleLotBNiveaux"> <span>Niveaux Lot B</span></label>
+            <label class="toggle-chip" title="Afficher / masquer le panneau RSI Couleurs v4.3 (Lot B)"><input type="checkbox" id="toggleLotBRsi" checked> <span>RSI Couleurs</span></label>
           </div>
           <div class="chart-meta">
             <span id="ohlcHover" class="ohlc-hover">O — · H — · B — · C —</span>
@@ -182,23 +184,43 @@
             <span class="draw-label">Tracé :</span>
             <button type="button" id="drawHlineBtn" class="btn-tool" title="Poser une ligne horizontale (1 clic/tap sur le graphique)">― Ligne H</button>
             <button type="button" id="drawTrendBtn" class="btn-tool" title="Poser une droite de tendance (2 clics/taps sur le graphique)">╱ Droite</button>
+            <button type="button" id="drawZoneBtn" class="btn-tool" title="Tracer une zone horizontale de prix (2 clics/taps sur le graphique)">▭ Zone</button>
             <button type="button" id="drawUndoBtn" class="btn-tool" title="Annuler le dernier tracé">↶ Annuler</button>
             <button type="button" id="drawClearBtn" class="btn-tool danger-subtle" title="Effacer tous les tracés de cet actif">✕ Effacer</button>
             <span id="drawStatus" class="draw-status">0 tracé</span>
           </div>
           <div class="draw-tools-right">
+            <button type="button" id="dualChartBtn" class="btn-tool" title="Basculer entre 1 graphique et Double 4H + 15m synchronisé">⊞ Double 4H+15m</button>
             <button type="button" id="recenterBtn" class="btn-tool" title="Revenir sur la dernière bougie et réinitialiser l'échelle">⇥ Recentrer</button>
             <button type="button" id="fullscreenBtn" class="btn-tool" title="Masquer / afficher le panneau de droite">⛶ Plein écran</button>
             <button type="button" id="jumpPosBtn" class="btn-tool pos-shortcut" title="Afficher ou modifier ma position sur le graphique">📍 Position</button>
           </div>
         </div>
 
-        <div class="charts-stack">
+        <div class="charts-stack" id="chartsStack">
           <div id="mainChartWrap" class="main-chart-wrap">
             <div id="mainChart" class="chart-canvas"></div>
+            <div id="zoneOverlayLayer" class="zone-overlay-layer" aria-hidden="true"></div>
+            <div id="chartRiskBadge" class="chart-risk-badge hidden" role="status" aria-live="polite"></div>
           </div>
-          <div class="rsi-header">
-            <span class="rsi-title">RSI (14) Couleurs · v4.2</span>
+          <div id="dualChartsWrap" class="dual-charts-wrap hidden" aria-label="Double graphique synchronisé 4H et 15m">
+            <div class="dual-pane">
+              <div class="dual-pane-head">
+                <span class="dual-tf-tag">4H · Structure</span>
+                <span id="dual4hOhlc" class="dual-ohlc">—</span>
+              </div>
+              <div id="dualChart4H" class="chart-canvas"></div>
+            </div>
+            <div class="dual-pane">
+              <div class="dual-pane-head">
+                <span class="dual-tf-tag">15m · Exécution</span>
+                <span id="dual15mOhlc" class="dual-ohlc">—</span>
+              </div>
+              <div id="dualChart15m" class="chart-canvas"></div>
+            </div>
+          </div>
+          <div class="rsi-header" id="rsiHeaderBar">
+            <span class="rsi-title">RSI (14) Couleurs · v4.3</span>
             <span id="rsiReadout" class="rsi-val">—</span>
             <button type="button" id="divToggleBtn" class="div-chip active" title="Divergences régulières Bull / Bear">Div</button><button type="button" id="divHiddenBtn" class="div-chip" title="Divergences cachées H Bull / H Bear">Cachées</button><span id="divLastBadge" class="div-last">Dernière div : —</span><span class="rsi-legend">Zones 70 / 50 / 30 · Orange ≥70 ou ≤30</span>
           </div>
@@ -225,11 +247,87 @@
       <aside class="sidebar">
         <nav class="side-tabs" role="tablist">
           <button class="side-tab active" data-tab="prism" role="tab" aria-selected="true">PRISM</button>
+          <button class="side-tab" data-tab="lotb" role="tab" aria-selected="false">Lot B</button>
           <button class="side-tab" data-tab="lists" role="tab" aria-selected="false">Listes</button>
           <button class="side-tab" data-tab="copilot" role="tab" aria-selected="false">Copilote</button>
           <button class="side-tab" data-tab="guard" role="tab" aria-selected="false">Garde-fou</button>
           <button class="side-tab" data-tab="journal" role="tab" aria-selected="false">Journal <span id="journalCountBadge" class="count-pill">0</span></button>
         </nav>
+
+        <!-- TAB LOT B NATIF (v0.6.0 : 5 indicateurs Pine v5 gelés) -->
+        <div class="tab-pane" id="tab-lotb" role="tabpanel">
+          <div class="card" id="lotbBiaisCard">
+            <div class="card-head">
+              <h2>BIAIS 60 · v4.4</h2>
+              <span id="lotbBiaisBadge" class="status-tag neutral">—</span>
+            </div>
+            <div class="kv-grid">
+              <div class="kv"><span>Biais 1H (clôturé)</span><strong id="lotbBiaisVal">—</strong></div>
+              <div class="kv"><span>Comparaison UT</span><strong id="lotbBiaisCmp">—</strong></div>
+              <div class="kv"><span>ADX 1H (seuil 25)</span><strong id="lotbBiaisAdx">—</strong></div>
+              <div class="kv"><span>ER 1H (seuil 0,30)</span><strong id="lotbBiaisEr">—</strong></div>
+              <div class="kv"><span>Graphique courant</span><strong id="lotbBiaisChart">—</strong></div>
+              <div class="kv"><span>Clôture (Paris)</span><strong id="lotbBiaisTime">—</strong></div>
+            </div>
+            <p class="card-note">Constats sur clôtures confirmées uniquement (ER 20, EMA 21/50, pente 5, ADX 14) · pas un signal.</p>
+          </div>
+
+          <div class="card" id="lotbConstatsCard">
+            <div class="card-head">
+              <h2>CONSTATS 4H · v4.3</h2>
+              <span id="lotbConstatsVolBadge" class="status-tag neutral">—</span>
+            </div>
+            <div class="kv-grid">
+              <div class="kv"><span>Barre 4H (Paris)</span><strong id="lotbC4hBar">—</strong></div>
+              <div class="kv"><span>Vol &gt; moy.20 + 2σ</span><strong id="lotbC4hVol">—</strong></div>
+              <div class="kv"><span>EMA 20 / EMA 50</span><strong id="lotbC4hEma">—</strong></div>
+              <div class="kv"><span>Clôture / EMA 20</span><strong id="lotbC4hCloseEma">—</strong></div>
+              <div class="kv"><span>ADX 14 (réf. 25)</span><strong id="lotbC4hAdx">—</strong></div>
+            </div>
+          </div>
+
+          <div class="card" id="lotbNiveauxCard">
+            <div class="card-head">
+              <h2>NIVEAUX · v4.9</h2>
+              <button type="button" id="lotbToggleNivBtn" class="btn-mini">Afficher sur graph.</button>
+            </div>
+            <div class="kv-grid">
+              <div class="kv"><span>Haut D préc. (PDH)</span><strong id="lotbNivPdh">—</strong></div>
+              <div class="kv"><span>Bas D préc. (PDL)</span><strong id="lotbNivPdl">—</strong></div>
+              <div class="kv"><span>Clôture mois préc.</span><strong id="lotbNivMonth">—</strong></div>
+              <div class="kv"><span>Chiffres ronds</span><strong id="lotbNivRounds">—</strong></div>
+            </div>
+            <div id="lotbNivPivotsList" class="lotb-levels-list"></div>
+          </div>
+
+          <div class="card" id="lotbPanneauCard">
+            <div class="card-head">
+              <h2>PANNEAU INDICATEURS · v4.3</h2>
+              <span id="lotbPanRsiBadge" class="status-tag neutral">—</span>
+            </div>
+            <div class="kv-grid">
+              <div class="kv"><span>RSI (14)</span><strong id="lotbPanRsi">—</strong></div>
+              <div class="kv"><span>EMA 20 / EMA 50</span><strong id="lotbPanEma">—</strong></div>
+              <div class="kv"><span>ATR 24 (%)</span><strong id="lotbPanAtr">—</strong></div>
+              <div class="kv"><span>Centile ATR (30 j)</span><strong id="lotbPanAtrRank">—</strong></div>
+              <div class="kv"><span>Distance SMA 200</span><strong id="lotbPanSma">—</strong></div>
+            </div>
+            <p class="card-note" id="lotbPanCross">Dernier croisement EMA 20/50 : —</p>
+          </div>
+
+          <div class="card" id="lotbRsiCard">
+            <div class="card-head">
+              <h2>RSI COULEURS · v4.3</h2>
+              <span id="lotbRsiDivBadge" class="status-tag neutral">—</span>
+            </div>
+            <div class="kv-grid">
+              <div class="kv"><span>Zone RSI (70/30)</span><strong id="lotbRsiZone">—</strong></div>
+              <div class="kv"><span>Dernière Div (5/5)</span><strong id="lotbRsiLastDiv">—</strong></div>
+              <div class="kv"><span>Constat rebond</span><strong id="lotbRebondState">—</strong></div>
+            </div>
+            <p class="card-note">Divergences strictes sur pivots confirmés (constats uniquement, jamais un signal). Règle rebond non confirmé = 0.</p>
+          </div>
+        </div>
 
         <!-- TAB LISTES TRADINGVIEW & SURVEILLANCE ACTIVE (v0.5.2) -->
         <div class="tab-pane" id="tab-lists" role="tabpanel">
@@ -401,7 +499,7 @@
             </div>
           </div>
 
-          <!-- FRÉQUENCE HISTORIQUE CONSTATÉE (v0.5.5 — strictement neutre, garde-fous Victor) -->
+          <!-- FRÉQUENCE HISTORIQUE CONSTATÉE (v0.6.0 — strictement neutre, garde-fous Victor) -->
           <div class="card freq-hist-card" id="freqHistCard">
             <div class="card-head">
               <h2>Fréquence historique constatée</h2>
@@ -481,8 +579,16 @@
                 <input id="posTp" type="number" step="any" placeholder="Prix TP">
               </div>
               <div class="field">
-                <label for="posMargin">Taille/Marge (€ opt.)</label>
+                <label for="posMargin">Marge (USDC opt.)</label>
                 <input id="posMargin" type="number" min="0" step="any" placeholder="Optionnel">
+              </div>
+              <div class="field">
+                <label for="posLev">Levier (×)</label>
+                <input id="posLev" type="number" min="1" max="100" step="1" value="1" placeholder="1">
+              </div>
+              <div class="field">
+                <label for="posLiq">Liquidation (opt.)</label>
+                <input id="posLiq" type="number" step="any" placeholder="Prix liq.">
               </div>
               <div class="field pos-btn-field">
                 <label>&nbsp;</label>
@@ -664,7 +770,8 @@
   </div>
 
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
-  <script src="freq_hist.js?v=0.5.5"></script>
-  <script src="app.js?v=0.5.5"></script>
+  <script src="freq_hist.js?v=0.6.0"></script>
+  <script src="lotb.js?v=0.6.0"></script>
+  <script src="app.js?v=0.6.0"></script>
 </body>
 </html>

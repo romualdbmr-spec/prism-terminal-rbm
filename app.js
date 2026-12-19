@@ -1441,8 +1441,10 @@
     if (lastEl) {
       if (latestSettled) {
         const d = new Date(latestSettled.time);
-        const utcStr = String(d.getUTCHours()).padStart(2, "0") + ":" + String(d.getUTCMinutes()).padStart(2, "0") + " UTC";
-        lastEl.textContent = `${latestSettled.ratePct >= 0 ? "+" : ""}${fmtNum(latestSettled.ratePct, 4)} % (${utcStr})`;
+        const parisStr = (window.PrismLotB && window.PrismLotB.formatParisTimeHM)
+          ? window.PrismLotB.formatParisTimeHM(d.getTime())
+          : new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hour12: false }).format(d) + " Paris";
+        lastEl.textContent = `${latestSettled.ratePct >= 0 ? "+" : ""}${fmtNum(latestSettled.ratePct, 4)} % (${parisStr})`;
       } else {
         lastEl.textContent = "—";
       }
@@ -1614,9 +1616,11 @@
     const badge = document.getElementById("posChartBadge");
     const shortcut = document.getElementById("jumpPosBtn");
 
+    const riskBadgeEl = document.getElementById("chartRiskBadge");
     if (!pos || !Number.isFinite(pos.entry) || pos.entry <= 0) {
       if (badge) { badge.textContent = "Aucune"; badge.className = "status-tag neutral"; }
       if (shortcut) { shortcut.classList.remove("has-pos"); shortcut.textContent = "📍 Position"; }
+      if (riskBadgeEl) riskBadgeEl.classList.add("hidden");
       updatePositionLiveMetrics();
       return;
     }
@@ -1652,6 +1656,17 @@
       }));
     }
 
+    if (Number.isFinite(pos.liq) && pos.liq > 0) {
+      positionPriceLines.push(candleSeries.createPriceLine({
+        price: pos.liq,
+        color: "#A855F7",
+        lineWidth: 1,
+        lineStyle: 3,
+        axisLabelVisible: true,
+        title: "LIQ"
+      }));
+    }
+
     if (badge) {
       badge.textContent = pos.side === "SHORT" ? "Short affiché" : "Long affiché";
       badge.className = "status-tag " + (pos.side === "SHORT" ? "bear" : "bull");
@@ -1659,6 +1674,25 @@
     if (shortcut) {
       shortcut.classList.add("has-pos");
       shortcut.textContent = pos.side === "SHORT" ? "📍 Position (S)" : "📍 Position (L)";
+    }
+    if (riskBadgeEl && window.PrismLotB && window.PrismLotB.computePositionRisk) {
+      const rInfo = window.PrismLotB.computePositionRisk(pos, 100);
+      const parts = [];
+      if (rInfo.riskUsdc !== null) {
+        parts.push(`Risque stop : ${fmtNum(rInfo.riskUsdc, 2)} USDC / 100 € (${Math.round(rInfo.pctOfCeiling)} %)`);
+      } else if (rInfo.stopDistPct !== null) {
+        parts.push(`Dist. stop : ${fmtNum(rInfo.stopDistPct, 2)} %`);
+      }
+      if (rInfo.rr !== null) {
+        parts.push(`R/R 1:${fmtNum(rInfo.rr, 2)}`);
+      }
+      if (parts.length) {
+        riskBadgeEl.textContent = parts.join(" · ");
+        riskBadgeEl.classList.toggle("over-cap", Boolean(rInfo.overCeiling));
+        riskBadgeEl.classList.remove("hidden");
+      } else {
+        riskBadgeEl.classList.add("hidden");
+      }
     }
     updatePositionLiveMetrics();
   }
@@ -1671,6 +1705,10 @@
     document.getElementById("posStop").value = pos && Number.isFinite(pos.stop) ? pos.stop : "";
     document.getElementById("posTp").value = pos && Number.isFinite(pos.tp) ? pos.tp : "";
     document.getElementById("posMargin").value = pos && Number.isFinite(pos.margin) ? pos.margin : "";
+    const levEl = document.getElementById("posLev");
+    const liqEl = document.getElementById("posLiq");
+    if (levEl) levEl.value = pos && Number.isFinite(pos.leverage) ? pos.leverage : "1";
+    if (liqEl) liqEl.value = pos && Number.isFinite(pos.liq) ? pos.liq : "";
     renderPositionOnChart();
   }
 
@@ -1757,11 +1795,13 @@
     const items = getAssetDrawings();
     const hBtn = document.getElementById("drawHlineBtn");
     const tBtn = document.getElementById("drawTrendBtn");
+    const zBtn = document.getElementById("drawZoneBtn");
     const stEl = document.getElementById("drawStatus");
     const wrap = document.getElementById("mainChartWrap");
 
     if (hBtn) hBtn.classList.toggle("active", state.drawMode === "hline");
     if (tBtn) tBtn.classList.toggle("active", state.drawMode === "trendline");
+    if (zBtn) zBtn.classList.toggle("active", state.drawMode === "zone");
     if (wrap) wrap.classList.toggle("draw-mode-active", state.drawMode !== null);
 
     if (stEl) {
@@ -1772,6 +1812,11 @@
         stEl.textContent = state.drawPendingPoint
           ? "Point 2/2 : touchez le graphique…"
           : "Point 1/2 : touchez le graphique…";
+        stEl.classList.add("hint");
+      } else if (state.drawMode === "zone") {
+        stEl.textContent = state.drawPendingPoint
+          ? "Borne 2/2 : touchez la seconde limite de prix…"
+          : "Borne 1/2 : touchez la première limite de prix…";
         stEl.classList.add("hint");
       } else {
         stEl.textContent = items.length <= 1 ? `${items.length} tracé` : `${items.length} tracés`;
@@ -1801,6 +1846,15 @@
           title: "Niv."
         });
         drawingHLineHandles.push(pl);
+      } else if (item.type === "zone" && Number.isFinite(item.p1Price) && Number.isFinite(item.p2Price)) {
+        const hi = Math.max(item.p1Price, item.p2Price);
+        const lo = Math.min(item.p1Price, item.p2Price);
+        drawingHLineHandles.push(candleSeries.createPriceLine({
+          price: hi, color: "rgba(56, 189, 248, 0.75)", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "Zone H"
+        }));
+        drawingHLineHandles.push(candleSeries.createPriceLine({
+          price: lo, color: "rgba(56, 189, 248, 0.75)", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "Zone B"
+        }));
       } else if (item.type === "trendline" && item.p1 && item.p2) {
         const pts = [item.p1, item.p2].sort((a, b) => a.time - b.time);
         if (pts[0].time < pts[1].time && Number.isFinite(pts[0].price) && Number.isFinite(pts[1].price)) {
@@ -1821,6 +1875,7 @@
         }
       }
     }
+    if (typeof renderZoneOverlays === "function") renderZoneOverlays();
     updateDrawToolbarUI();
   }
 
@@ -1872,6 +1927,18 @@
         const sorted = [p1, p2].sort((a, b) => a.time - b.time);
         const items = getAssetDrawings();
         items.push({ id: String(Date.now()), type: "trendline", p1: sorted[0], p2: sorted[1] });
+        setAssetDrawings(items);
+        state.drawMode = null;
+        state.drawPendingPoint = null;
+        renderManualDrawings();
+      }
+    } else if (state.drawMode === "zone") {
+      if (!state.drawPendingPoint) {
+        state.drawPendingPoint = { price };
+        updateDrawToolbarUI();
+      } else {
+        const items = getAssetDrawings();
+        items.push({ id: String(Date.now()), type: "zone", p1Price: state.drawPendingPoint.price, p2Price: price });
         setAssetDrawings(items);
         state.drawMode = null;
         state.drawPendingPoint = null;
@@ -3194,6 +3261,7 @@
       if (typeof window.__prismIngestActiveAsset === "function") window.__prismIngestActiveAsset(instId, state.candles1D, fr);
       updateN55UI(state.mtf["4H"]);
       updateMTFUI(state.mtf);
+      if (typeof window.__prismUpdateV060 === "function") window.__prismUpdateV060();
       renderCorrelationMatrix();
       generateCopilotAnalysis();
       refreshHistoricalFrequency(instId, tf, mainC);
@@ -3351,6 +3419,8 @@
       const stopVal = document.getElementById("posStop").value;
       const tpVal = document.getElementById("posTp").value;
       const marginVal = document.getElementById("posMargin").value;
+      const levVal = document.getElementById("posLev")?.value || "1";
+      const liqVal = document.getElementById("posLiq")?.value || "";
       if (!Number.isFinite(entry) || entry <= 0) return;
       const map = getSavedPositions();
       map[state.instId] = {
@@ -3358,7 +3428,9 @@
         entry,
         stop: stopVal !== "" && Number.isFinite(Number(stopVal)) ? Number(stopVal) : null,
         tp: tpVal !== "" && Number.isFinite(Number(tpVal)) ? Number(tpVal) : null,
-        margin: marginVal !== "" && Number.isFinite(Number(marginVal)) ? Number(marginVal) : null
+        margin: marginVal !== "" && Number.isFinite(Number(marginVal)) ? Number(marginVal) : null,
+        leverage: levVal !== "" && Number.isFinite(Number(levVal)) && Number(levVal) > 0 ? Number(levVal) : 1,
+        liq: liqVal !== "" && Number.isFinite(Number(liqVal)) && Number(liqVal) > 0 ? Number(liqVal) : null
       };
       savePositions(map);
       renderPositionOnChart();
@@ -5358,7 +5430,7 @@
         const entry = Number(p.entry);
         if (!Number.isFinite(entry) || entry <= 0) continue;
         const num = (v) => (v !== undefined && v !== null && v !== "" && Number.isFinite(Number(v))) ? Number(v) : null;
-        map[p.instId] = { side: String(p.side || "LONG").toUpperCase() === "SHORT" ? "SHORT" : "LONG", entry, stop: num(p.stop), tp: num(p.tp), margin: num(p.margin) };
+        map[p.instId] = { side: String(p.side || "LONG").toUpperCase() === "SHORT" ? "SHORT" : "LONG", entry, stop: num(p.stop), tp: num(p.tp), margin: num(p.margin), leverage: num(p.leverage !== undefined ? p.leverage : p.lev) || 1, liq: num(p.liq) };
         if (!first) first = { instId: p.instId, tf: okTf.includes(p.tf) ? p.tf : null };
       }
       if (first) savePositions(map);
@@ -5382,6 +5454,282 @@
     setTimeout(() => el.remove(), 3500);
   }
 
+
+  // =========================================================================
+  // v0.6.0: LOT B NATIF, DOUBLE GRAPHIQUE 4H+15m SYNCHRONISÉ, ZONES DE PRIX
+  // =========================================================================
+  let lotbNivPriceLines = [];
+  let dualMode = false;
+  let dualChart4H = null, dualSeries4H = null, dualEma20_4H = null, dualEma50_4H = null;
+  let dualChart15m = null, dualSeries15m = null, dualEma20_15m = null, dualEma50_15m = null;
+  let dualInitialized = false;
+
+  function renderZoneOverlays() {
+    const layer = document.getElementById("zoneOverlayLayer");
+    if (!layer || !candleSeries) return;
+    layer.innerHTML = "";
+    const items = getAssetDrawings().filter(x => x.type === "zone" && Number.isFinite(x.p1Price) && Number.isFinite(x.p2Price));
+    for (const z of items) {
+      const hi = Math.max(z.p1Price, z.p2Price);
+      const lo = Math.min(z.p1Price, z.p2Price);
+      const y1 = candleSeries.priceToCoordinate(hi);
+      const y2 = candleSeries.priceToCoordinate(lo);
+      if (y1 === null || y2 === null || !Number.isFinite(y1) || !Number.isFinite(y2)) continue;
+      const top = Math.min(y1, y2);
+      const h = Math.max(2, Math.abs(y2 - y1));
+      const div = document.createElement("div");
+      div.className = "zone-band";
+      div.style.top = top + "px";
+      div.style.height = h + "px";
+      const lbl = document.createElement("span");
+      lbl.className = "zone-band-label";
+      lbl.textContent = `Zone ${fmtPrice(lo)} – ${fmtPrice(hi)}`;
+      div.appendChild(lbl);
+      layer.appendChild(div);
+    }
+  }
+
+  function clearLotBNiveauxLines() {
+    for (const pl of lotbNivPriceLines) {
+      try { candleSeries.removePriceLine(pl); } catch (_) {}
+    }
+    lotbNivPriceLines = [];
+  }
+
+  function renderLotBNiveauxOverlay(nivRes) {
+    clearLotBNiveauxLines();
+    const enabled = Boolean(document.getElementById("toggleLotBNiveaux")?.checked);
+    const btn = document.getElementById("lotbToggleNivBtn");
+    if (btn) btn.textContent = enabled ? "Masquer du graph." : "Afficher sur graph.";
+    if (!enabled || !nivRes || !Array.isArray(nivRes.allLevels) || !candleSeries) return;
+    for (const lv of nivRes.allLevels) {
+      if (!Number.isFinite(lv.price) || lv.price <= 0) continue;
+      lotbNivPriceLines.push(candleSeries.createPriceLine({
+        price: lv.price,
+        color: lv.color || "#82B1FF",
+        lineWidth: lv.type === "pdh" || lv.type === "pdl" ? 2 : 1,
+        lineStyle: lv.dotted ? 3 : 2,
+        axisLabelVisible: true,
+        title: lv.label
+      }));
+    }
+  }
+
+  function updateLotBUI() {
+    const LB = window.PrismLotB;
+    if (!LB) return;
+
+    const cMain = state.candles || [];
+    const c1H = (state.mtf && state.mtf["1H"]) || [];
+    const c4H = (state.mtf && state.mtf["4H"]) || [];
+    const c1D = state.candles1D || [];
+
+    // 1. BIAIS 60 v4.4
+    const b60 = LB.computeBiais60(cMain, c1H, state.tf);
+    const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    const bBadge = document.getElementById("lotbBiaisBadge");
+    if (bBadge) {
+      bBadge.textContent = b60.bias.label;
+      bBadge.className = "status-tag " + (b60.bias.code === 1 ? "bull" : b60.bias.code === -1 ? "bear" : "neutral");
+    }
+    setText("lotbBiaisVal", b60.bias.label);
+    setText("lotbBiaisCmp", b60.comparison);
+    setText("lotbBiaisAdx", b60.bias.adx !== null ? fmtNum(b60.bias.adx, 1) : "n.d.");
+    setText("lotbBiaisEr", b60.bias.er !== null ? fmtNum(b60.bias.er, 3) : "n.d.");
+    setText("lotbBiaisChart", b60.chart.label);
+    setText("lotbBiaisTime", b60.biasTimeParis + " Paris");
+
+    // 2. CONSTATS 4H v4.3
+    const c4 = LB.computeConstats4H(c4H);
+    const c4Badge = document.getElementById("lotbConstatsVolBadge");
+    if (c4Badge) {
+      c4Badge.textContent = c4.volHigh === 1 ? "Vol élevé" : c4.volHigh === 0 ? "Vol normal" : "n.d.";
+      c4Badge.className = "status-tag " + (c4.volHigh === 1 ? "warn" : "neutral");
+    }
+    setText("lotbC4hBar", c4.available ? `${c4.barStartParis} → ${c4.barEndParis}` : "n.d.");
+    setText("lotbC4hVol", c4.volText);
+    setText("lotbC4hEma", c4.emaRelation);
+    setText("lotbC4hCloseEma", c4.closeEmaRelation);
+    setText("lotbC4hAdx", c4.adxText);
+
+    // 3. NIVEAUX v4.9
+    const niv = LB.computeNiveaux(cMain, c1D);
+    state.latestLotBNiveaux = niv;
+    setText("lotbNivPdh", niv.pdh !== null ? fmtPrice(niv.pdh) : "n.d.");
+    setText("lotbNivPdl", niv.pdl !== null ? fmtPrice(niv.pdl) : "n.d.");
+    setText("lotbNivMonth", niv.prevMonthClose !== null ? `${fmtPrice(niv.prevMonthClose)} (${niv.prevMonthLabel})` : "n.d.");
+    setText("lotbNivRounds", niv.roundLevels.length ? niv.roundLevels.map(r => fmtPrice(r.price)).join(" / ") : "n.d.");
+    const nivList = document.getElementById("lotbNivPivotsList");
+    if (nivList) {
+      const pivRows = niv.allLevels.filter(l => l.type === "pivot_high" || l.type === "pivot_low").slice(0, 8);
+      if (!pivRows.length) {
+        nivList.innerHTML = '<p class="empty-msg">Aucun pivot 10/10 confirmé sur cette fenêtre.</p>';
+      } else {
+        nivList.innerHTML = pivRows.map(l =>
+          `<div class="lotb-lvl-row"><span class="lotb-lvl-lbl"><span class="lotb-lvl-dot" style="background:${l.color}"></span>${l.label}</span><span class="lotb-lvl-price">${fmtPrice(l.price)}</span><span class="lotb-lvl-side">${l.side}</span></div>`
+        ).join("");
+      }
+    }
+    renderLotBNiveauxOverlay(niv);
+
+    // 4. PANNEAU INDICATEURS v4.3
+    const pan = LB.computePanneauIndicateurs(cMain, state.tf);
+    const pBadge = document.getElementById("lotbPanRsiBadge");
+    if (pBadge) {
+      pBadge.textContent = pan.rsiZone;
+      pBadge.className = "status-tag " + (pan.rsiZone === "zone haute" || pan.rsiZone === "zone basse" ? "warn" : "neutral");
+    }
+    setText("lotbPanRsi", pan.rsi !== null ? `${fmtNum(pan.rsi, 1)} (${pan.rsiZone})` : "n.d.");
+    setText("lotbPanEma", pan.emaRelation);
+    setText("lotbPanAtr", pan.atrPct !== null ? fmtNum(pan.atrPct, 2) + " %" : "n.d.");
+    setText("lotbPanAtrRank", pan.atrRankPct !== null ? fmtNum(pan.atrRankPct, 0) + " %" : "n.d.");
+    setText("lotbPanSma", pan.distSma200Pct !== null ? (pan.distSma200Pct >= 0 ? "+" : "") + fmtNum(pan.distSma200Pct, 2) + " %" : "n.d.");
+    setText("lotbPanCross", "Dernier croisement EMA 20/50 : " + pan.lastCrossText);
+
+    // 5. RSI COULEURS v4.3 & Rebond check
+    const rsiC = LB.computeRsiCouleurs(cMain);
+    const reb = LB.computeRebondCheck(cMain);
+    const rBadge = document.getElementById("lotbRsiDivBadge");
+    if (rBadge) {
+      rBadge.textContent = rsiC.lastDivergence ? rsiC.lastDivergence.type : "RAS";
+      rBadge.className = "status-tag " + (rsiC.lastDivergence ? (rsiC.lastDivergence.type === "Div H" ? "bull" : "bear") : "neutral");
+    }
+    setText("lotbRsiZone", rsiC.lastRsi !== null ? `${fmtNum(rsiC.lastRsi, 1)} · ${rsiC.zone}` : "n.d.");
+    setText("lotbRsiLastDiv", rsiC.lastDivergence ? `${rsiC.lastDivergence.type} (${rsiC.lastDivergence.timeParis})` : "Aucune sur fenêtre");
+    setText("lotbRebondState", reb.etat);
+  }
+
+  function initDualChartsIfNeeded() {
+    if (dualInitialized) return;
+    const LWC = window.LightweightCharts;
+    const el4H = document.getElementById("dualChart4H");
+    const el15m = document.getElementById("dualChart15m");
+    if (!LWC || !el4H || !el15m) return;
+    const c = getChartColors();
+    const mkOpts = (el) => ({
+      width: Math.max(200, el.clientWidth || 320),
+      height: Math.max(180, el.clientHeight || 320),
+      layout: { background: { color: c.bg }, textColor: c.text, fontSize: 11 },
+      grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
+      crosshair: { mode: LWC.CrosshairMode.Normal },
+      rightPriceScale: { borderColor: c.border },
+      timeScale: { borderColor: c.border, timeVisible: true, secondsVisible: false }
+    });
+
+    dualChart4H = LWC.createChart(el4H, mkOpts(el4H));
+    dualSeries4H = dualChart4H.addCandlestickSeries({
+      upColor: "#26A69A", downColor: "#EF5350", borderVisible: false, wickUpColor: "#26A69A", wickDownColor: "#EF5350"
+    });
+    dualEma20_4H = dualChart4H.addLineSeries({ color: "#38BDF8", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+    dualEma50_4H = dualChart4H.addLineSeries({ color: "#F59E0B", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+
+    dualChart15m = LWC.createChart(el15m, mkOpts(el15m));
+    dualSeries15m = dualChart15m.addCandlestickSeries({
+      upColor: "#26A69A", downColor: "#EF5350", borderVisible: false, wickUpColor: "#26A69A", wickDownColor: "#EF5350"
+    });
+    dualEma20_15m = dualChart15m.addLineSeries({ color: "#38BDF8", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+    dualEma50_15m = dualChart15m.addLineSeries({ color: "#F59E0B", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+
+    dualChart4H.subscribeCrosshairMove((p) => {
+      const el = document.getElementById("dual4hOhlc");
+      if (!el || !p || !p.seriesData) return;
+      const bar = p.seriesData.get(dualSeries4H);
+      if (bar) el.textContent = `O ${fmtPrice(bar.open)} · H ${fmtPrice(bar.high)} · B ${fmtPrice(bar.low)} · C ${fmtPrice(bar.close)}`;
+    });
+    dualChart15m.subscribeCrosshairMove((p) => {
+      const el = document.getElementById("dual15mOhlc");
+      if (!el || !p || !p.seriesData) return;
+      const bar = p.seriesData.get(dualSeries15m);
+      if (bar) el.textContent = `O ${fmtPrice(bar.open)} · H ${fmtPrice(bar.high)} · B ${fmtPrice(bar.low)} · C ${fmtPrice(bar.close)}`;
+    });
+
+    const ro = new ResizeObserver(() => {
+      if (!dualMode) return;
+      if (dualChart4H && el4H.clientWidth > 0 && el4H.clientHeight > 0) dualChart4H.resize(el4H.clientWidth, el4H.clientHeight);
+      if (dualChart15m && el15m.clientWidth > 0 && el15m.clientHeight > 0) dualChart15m.resize(el15m.clientWidth, el15m.clientHeight);
+    });
+    ro.observe(el4H);
+    ro.observe(el15m);
+    dualInitialized = true;
+  }
+
+  function updateDualCharts() {
+    if (!dualMode) return;
+    initDualChartsIfNeeded();
+    if (!dualInitialized || !window.PrismLotB) return;
+
+    const fillPane = (candles, cSeries, e20Series, e50Series, ohlcId) => {
+      if (!Array.isArray(candles) || !candles.length) return;
+      cSeries.setData(candles.map(x => ({ time: x.time, open: x.open, high: x.high, low: x.low, close: x.close })));
+      const closes = candles.map(x => x.close);
+      const e20 = window.PrismLotB.calcEMA(closes, 20);
+      const e50 = window.PrismLotB.calcEMA(closes, 50);
+      e20Series.setData(candles.map((x, i) => e20[i] !== null ? { time: x.time, value: e20[i] } : null).filter(Boolean));
+      e50Series.setData(candles.map((x, i) => e50[i] !== null ? { time: x.time, value: e50[i] } : null).filter(Boolean));
+      const last = candles[candles.length - 1];
+      const el = document.getElementById(ohlcId);
+      if (el && last) el.textContent = `${state.instId.replace("-USDT-SWAP", "")} · C ${fmtPrice(last.close)}`;
+    };
+
+    fillPane((state.mtf && state.mtf["4H"]) || [], dualSeries4H, dualEma20_4H, dualEma50_4H, "dual4hOhlc");
+    fillPane((state.mtf && state.mtf["15m"]) || [], dualSeries15m, dualEma20_15m, dualEma50_15m, "dual15mOhlc");
+    try { dualChart4H.timeScale().fitContent(); } catch (_) {}
+    try { dualChart15m.timeScale().fitContent(); } catch (_) {}
+  }
+
+  function setDualChartMode(on) {
+    dualMode = Boolean(on);
+    const mainWrap = document.getElementById("mainChartWrap");
+    const dualWrap = document.getElementById("dualChartsWrap");
+    const btn = document.getElementById("dualChartBtn");
+    if (mainWrap) mainWrap.classList.toggle("hidden", dualMode);
+    if (dualWrap) dualWrap.classList.toggle("hidden", !dualMode);
+    if (btn) {
+      btn.classList.toggle("active", dualMode);
+      btn.textContent = dualMode ? "▢ 1 graphique" : "⊞ Double 4H+15m";
+    }
+    if (dualMode) {
+      requestAnimationFrame(() => {
+        initDualChartsIfNeeded();
+        const el4H = document.getElementById("dualChart4H");
+        const el15m = document.getElementById("dualChart15m");
+        if (dualChart4H && el4H && el4H.clientWidth > 0) dualChart4H.resize(el4H.clientWidth, el4H.clientHeight);
+        if (dualChart15m && el15m && el15m.clientWidth > 0) dualChart15m.resize(el15m.clientWidth, el15m.clientHeight);
+        updateDualCharts();
+      });
+    } else if (mainChart) {
+      requestAnimationFrame(() => {
+        const mw = document.getElementById("mainChart");
+        if (mw && mw.clientWidth > 0) mainChart.resize(mw.clientWidth, mw.clientHeight);
+        renderZoneOverlays();
+      });
+    }
+  }
+
+  function initV060Bindings() {
+    document.getElementById("drawZoneBtn")?.addEventListener("click", () => setDrawMode("zone"));
+    document.getElementById("dualChartBtn")?.addEventListener("click", () => setDualChartMode(!dualMode));
+    document.getElementById("toggleLotBNiveaux")?.addEventListener("change", () => renderLotBNiveauxOverlay(state.latestLotBNiveaux));
+    document.getElementById("lotbToggleNivBtn")?.addEventListener("click", () => {
+      const cb = document.getElementById("toggleLotBNiveaux");
+      if (cb) { cb.checked = !cb.checked; renderLotBNiveauxOverlay(state.latestLotBNiveaux); }
+    });
+    document.getElementById("toggleLotBRsi")?.addEventListener("change", (e) => {
+      const show = Boolean(e.target.checked);
+      document.getElementById("rsiHeaderBar")?.classList.toggle("hidden", !show);
+      document.getElementById("rsiChartWrap")?.classList.toggle("hidden", !show);
+    });
+    if (mainChart) {
+      mainChart.timeScale().subscribeVisibleTimeRangeChange(() => renderZoneOverlays());
+    }
+  }
+
+  window.__prismUpdateV060 = function () {
+    updateLotBUI();
+    updateDualCharts();
+    renderZoneOverlays();
+  };
+
   // Boot
   document.addEventListener("DOMContentLoaded", () => {
     initCharts();
@@ -5390,6 +5738,7 @@
     renderJournal();
     bindEvents();
     initV052Modules();
+    initV060Bindings();
     updateClockAndSession();
     setInterval(updateClockAndSession, 1000);
 
