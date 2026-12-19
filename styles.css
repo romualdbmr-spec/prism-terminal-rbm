@@ -2429,3 +2429,361 @@ body.mode-debutant #drawToolbar {
   .setup-grid-2 { grid-template-columns: 1fr; }
   .setup-metrics-grid { grid-template-columns: 1fr; }
 }
+
+
+/* =========================================================================
+   v0.9.0 — ONGLET ANALYSES (FICHE CRYPTO, SANTÉ PORTEFEUILLE, POSITIONS)
+   ========================================================================= */
+.analysis-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.analysis-pair-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 10px;
+}
+
+.analysis-pair-pill {
+  background: var(--bg-panel-2, rgba(255,255,255,0.04));
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.analysis-pair-pill:hover {
+  color: var(--text);
+  border-color: var(--accent, #5FA8FF);
+}
+
+.analysis-pair-pill.active {
+  background: rgba(95, 168, 255, 0.18);
+  border-color: rgba(95, 168, 255, 0.55);
+  color: var(--text);
+}
+
+.analysis-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 10px;
+}
+
+.analysis-title-block {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.analysis-symbol {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.analysis-price {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.analysis-chg {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.analysis-chg.up { color: #22C55E; }
+.analysis-chg.down { color: #F87171; }
+
+.analysis-summary-box {
+  background: rgba(95, 168, 255, 0.06);
+  border: 1px solid rgba(95, 168, 255, 0.22);
+  border-radius: 8px;
+  padding: 9px 11px;
+  margin-bottom: 10px;
+}
+
+.analysis-summary-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 5px;
+}
+
+.analysis-summary-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.analysis-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.analysis-kpi-box {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+
+.analysis-kpi-lbl {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+}
+
+.analysis-kpi-val {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+
+.analysis-kpi-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.range-bar-wrap {
+  margin-top: 6px;
+}
+
+.range-bar-track {
+  position: relative;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.09);
+  border-radius: 999px;
+  overflow: visible;
+}
+
+.range-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #38BDF8, #6366F1);
+  border-radius: 999px;
+}
+
+.range-bar-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.analysis-walls-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.analysis-wall-col {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 9px;
+  font-size: 11px;
+}
+
+.analysis-wall-col h4 {
+  margin: 0 0 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.analysis-wall-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 0;
+}
+
+.analysis-wall-row.bid strong { color: #22C55E; }
+.analysis-wall-row.ask strong { color: #F87171; }
+
+.portfolio-health-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.portfolio-corr-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.portfolio-empty-cta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.pos-diag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pos-diag-card {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pos-diag-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pos-diag-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.pos-diag-pnl {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-diag-pnl.up { color: #22C55E; }
+.pos-diag-pnl.down { color: #F87171; }
+
+.pos-diag-distances {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.dist-pill {
+  border-radius: 7px;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+  font-size: 11px;
+  min-width: 0;
+}
+
+.dist-pill .dist-lbl {
+  display: block;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.dist-pill .dist-val {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.dist-pill.danger {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(248, 113, 113, 0.12);
+}
+
+.dist-pill.danger .dist-val { color: #FCA5A5; }
+
+.dist-pill.warn {
+  border-color: rgba(250, 204, 21, 0.5);
+  background: rgba(250, 204, 21, 0.10);
+}
+
+.dist-pill.warn .dist-val { color: #FDE047; }
+
+.dist-pill.ok {
+  border-color: rgba(34, 197, 94, 0.35);
+  background: rgba(34, 197, 94, 0.07);
+}
+
+.pos-diag-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.pos-diag-meta strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-diag-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 480px) {
+  .analysis-kpi-grid,
+  .portfolio-health-grid,
+  .analysis-walls-grid {
+    grid-template-columns: 1fr;
+  }
+  .pos-diag-distances {
+    grid-template-columns: 1fr;
+  }
+  .pos-diag-meta {
+    grid-template-columns: 1fr;
+  }
+}

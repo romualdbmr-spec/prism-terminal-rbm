@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>PRISM Terminal · v0.8.0 (OKX)</title>
+  <title>PRISM Terminal · v0.9.0 (OKX)</title>
   <meta name="description" content="Terminal graphique crypto temps réel OKX — Indicateurs PRISM, ÉTAT N55, MTF, Funding, Garde-fou et Replay.">
   <meta name="theme-color" content="#0B111A">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="logo-prism.svg">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=0.8.0">
+  <link rel="stylesheet" href="styles.css?v=0.9.0">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -23,7 +23,7 @@
         <img src="logo-prism.svg" alt="Logo PRISM" class="brand-logo" width="32" height="32">
         <div class="brand-text">
           <span class="brand-title">PRISM Terminal</span>
-          <span class="brand-sub">v0.8.0 · Lecture seule OKX</span>
+          <span class="brand-sub">v0.9.0 · Lecture seule OKX</span>
         </div>
       </div>
 
@@ -286,6 +286,7 @@
         <nav class="side-tabs" role="tablist">
           <button class="side-tab active" data-tab="prism" role="tab" aria-selected="true">PRISM</button>
           <button class="side-tab" data-tab="setups" role="tab" aria-selected="false">Mes setups <span id="setupsCountBadge" class="count-pill">0</span></button>
+          <button class="side-tab" data-tab="analyses" role="tab" aria-selected="false">Analyses <span id="analysesPosBadge" class="count-pill">0</span></button>
           <button class="side-tab" data-tab="lotb" role="tab" aria-selected="false">Lot B</button>
           <button class="side-tab" data-tab="deriv" role="tab" aria-selected="false">Dérivés</button>
           <button class="side-tab" data-tab="lists" role="tab" aria-selected="false">Listes</button>
@@ -293,6 +294,51 @@
           <button class="side-tab" data-tab="guard" role="tab" aria-selected="false">Garde-fou</button>
           <button class="side-tab" data-tab="journal" role="tab" aria-selected="false">Journal <span id="journalCountBadge" class="count-pill">0</span></button>
         </nav>
+
+        <!-- TAB ANALYSES (v0.9.0 : Fiche d'analyse crypto + Santé du portefeuille + Diagnostic positions en cours) -->
+        <div class="tab-pane" id="tab-analyses" role="tabpanel">
+          <div class="pedagogical-notice">
+            Constats factuels et outil pédagogique — aucun conseil en investissement. Données publiques OKX en lecture seule et positions stockées 100 % en local.
+          </div>
+
+          <!-- SECTION A : FICHE D'ANALYSE PAR CRYPTO -->
+          <div class="card" id="cryptoAnalysisCard">
+            <div class="card-head">
+              <h2>Fiche d'analyse crypto</h2>
+              <div class="analysis-head-actions">
+                <button type="button" id="analysisCopyBtn" class="btn-mini" title="Copier la fiche en texte clair">📋 Copier la fiche</button>
+                <button type="button" id="analysisRefreshBtn" class="btn-mini" title="Actualiser les données OKX">↻ Actualiser</button>
+              </div>
+            </div>
+            <div id="analysisPairPills" class="analysis-pair-bar" role="group" aria-label="Choisir une crypto à analyser"></div>
+            <div id="cryptoAnalysisBody" class="analysis-body">
+              <div class="daily-empty">Chargement de la fiche d'analyse OKX…</div>
+            </div>
+          </div>
+
+          <!-- SECTION B : SANTÉ DU PORTEFEUILLE -->
+          <div class="card" id="portfolioHealthCard">
+            <div class="card-head">
+              <h2>Santé du portefeuille</h2>
+              <span id="portfolioRiskBadge" class="status-tag neutral">Aucune position</span>
+            </div>
+            <div id="portfolioHealthBody" class="portfolio-health-body">
+              <div class="daily-empty">Chargement des positions locales…</div>
+            </div>
+          </div>
+
+          <!-- SECTION C : DIAGNOSTIC DES POSITIONS EN COURS -->
+          <div class="card" id="positionsDiagCard">
+            <div class="card-head">
+              <h2>Diagnostic des positions en cours</h2>
+              <button type="button" id="positionsDiagRefreshBtn" class="btn-mini" title="Actualiser les prix et tendances OKX">↻ Actualiser</button>
+            </div>
+            <p class="card-note">Suivi en direct de tes positions enregistrées en local : latent en USDC/ROE, distances au stop/liquidation/objectif, <button type="button" class="inline-term" data-term="funding">funding ?</button> 8 h, alignement 4H/1H/15m et plafond <code>100 €</code>.</p>
+            <div id="positionsDiagList" class="pos-diag-list">
+              <div class="daily-empty">Chargement du diagnostic des positions…</div>
+            </div>
+          </div>
+        </div>
 
         <!-- TAB MES SETUPS (v0.8.0 : Lecture factuelle du jour + Scénarios privés locaux) -->
         <div class="tab-pane" id="tab-setups" role="tabpanel">
@@ -1028,10 +1074,11 @@
   </div>
 
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
-  <script src="freq_hist.js?v=0.8.0"></script>
-  <script src="lotb.js?v=0.8.0"></script>
-  <script src="v070.js?v=0.8.0"></script>
-  <script src="v080.js?v=0.8.0"></script>
-  <script src="app.js?v=0.8.0"></script>
+  <script src="freq_hist.js?v=0.9.0"></script>
+  <script src="lotb.js?v=0.9.0"></script>
+  <script src="v070.js?v=0.9.0"></script>
+  <script src="v080.js?v=0.9.0"></script>
+  <script src="v090.js?v=0.9.0"></script>
+  <script src="app.js?v=0.9.0"></script>
 </body>
 </html>

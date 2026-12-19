@@ -1602,6 +1602,10 @@
 
   function savePositions(map) {
     localStorage.setItem(STORAGE_KEYS.positions, JSON.stringify(map));
+    if (typeof updateAnalysesPosBadge === "function") updateAnalysesPosBadge();
+    if (document.getElementById("tab-analyses")?.classList.contains("active") && typeof refreshPositionsDiagnostics === "function") {
+      refreshPositionsDiagnostics();
+    }
   }
 
   function clearPositionLines() {
@@ -6706,6 +6710,431 @@
   }
 
 
+
+  // =========================================================================
+  // v0.9.0 — ONGLET ANALYSES (FICHE CRYPTO, SANTÉ PORTEFEUILLE, POSITIONS)
+  // =========================================================================
+  let analysisTargetInst = null;
+  let latestCryptoAnalysis = null;
+  let latestPositionsDiagnostics = [];
+  let latestPortfolioHealth = null;
+  let analysisReqSeq = 0;
+  let posDiagReqSeq = 0;
+
+  async function copyTextWithFallback(text, btnEl, defaultLabel) {
+    if (!text) return;
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch (_) {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch (_) {
+        copied = false;
+      }
+    }
+    if (btnEl) {
+      btnEl.textContent = copied ? "✓ Copié" : "Copie manuelle";
+      setTimeout(() => { btnEl.textContent = defaultLabel; }, 1800);
+    }
+    if (copied && typeof showPosImportToast === "function") {
+      showPosImportToast("Copié dans le presse-papiers");
+    }
+  }
+
+  function getAnalysisPairChoices() {
+    const defaults = ["BTC-USDT-SWAP", "ENA-USDT-SWAP", "XRP-USDT-SWAP", "ETH-USDT-SWAP", "SOL-USDT-SWAP"];
+    let favs = [];
+    try { favs = JSON.parse(localStorage.getItem(STORAGE_KEYS.favorites) || "[]"); } catch (_) {}
+    const posKeys = Object.keys(getSavedPositions() || {});
+    const all = [state.instId, ...defaults, ...(Array.isArray(favs) ? favs : []), ...posKeys]
+      .filter((s) => typeof s === "string" && s.trim().length > 0)
+      .map((s) => s.trim().toUpperCase());
+    return Array.from(new Set(all)).slice(0, 10);
+  }
+
+  function renderAnalysisPairPills() {
+    const bar = document.getElementById("analysisPairPills");
+    if (!bar) return;
+    const target = analysisTargetInst || state.instId;
+    const choices = getAnalysisPairChoices();
+    bar.innerHTML = choices.map((inst) => {
+      const sym = inst.split("-")[0];
+      const active = inst === target ? " active" : "";
+      return `<button type="button" class="analysis-pair-pill${active}" data-inst="${escapeHtmlV080(inst)}">${escapeHtmlV080(sym)}</button>`;
+    }).join("");
+  }
+
+  async function refreshCryptoAnalysis(instOverride) {
+    const V9 = window.PrismV090;
+    const body = document.getElementById("cryptoAnalysisBody");
+    if (!V9 || !body) return;
+
+    const instId = (instOverride || analysisTargetInst || state.instId || "BTC-USDT-SWAP").toUpperCase();
+    analysisTargetInst = instId;
+    renderAnalysisPairPills();
+
+    const seq = ++analysisReqSeq;
+    body.innerHTML = '<div class="daily-empty">Chargement de la fiche OKX pour ' + escapeHtmlV080(instId.split("-")[0]) + '…</div>';
+
+    const isSwap = instId.endsWith("-SWAP");
+    try {
+      const [c4h, c1h, c15, ticker, funding, oiResp, bookResp] = await Promise.all([
+        fetchOkxCandles(instId, "4H", 1).catch(() => []),
+        fetchOkxCandles(instId, "1H", 1).catch(() => []),
+        fetchOkxCandles(instId, "15m", 1).catch(() => []),
+        fetchOkxTicker(instId).catch(() => null),
+        isSwap ? fetchOkxFunding(instId).catch(() => null) : Promise.resolve(null),
+        isSwap ? fetch(`${OKX_REST}/public/open-interest?instType=SWAP&instId=${encodeURIComponent(instId)}`).then((r) => r.json()).catch(() => null) : Promise.resolve(null),
+        fetch(`${OKX_REST}/market/books?instId=${encodeURIComponent(instId)}&sz=20`).then((r) => r.json()).catch(() => null)
+      ]);
+      if (seq !== analysisReqSeq) return;
+
+      const openInterest = (oiResp && oiResp.code === "0" && Array.isArray(oiResp.data) && oiResp.data[0]) ? oiResp.data[0] : null;
+      const orderBook = (bookResp && bookResp.code === "0" && Array.isArray(bookResp.data) && bookResp.data[0]) ? bookResp.data[0] : null;
+
+      const a = V9.computeCryptoAnalysis({
+        instId,
+        candles4H: c4h,
+        candles1H: c1h,
+        candles15m: c15,
+        ticker,
+        funding,
+        openInterest,
+        orderBook,
+        nowMs: Date.now()
+      });
+      latestCryptoAnalysis = a;
+
+      const tfClass = (t) => t === "Haussier" ? "bull" : (t === "Baissier" ? "bear" : "");
+      const chgCls = a.change24hPct !== null ? (a.change24hPct >= 0 ? "up" : "down") : "";
+      const chgTxt = a.change24hPct !== null ? ((a.change24hPct >= 0 ? "+" : "") + V9.formatFrNum(a.change24hPct, 2) + " % / 24h") : "";
+      const rangePct = a.levels4H.rangePositionPct !== null ? Math.round(a.levels4H.rangePositionPct) : null;
+      const fTxt = a.derivatives.fundingRatePct !== null
+        ? ((a.derivatives.fundingRatePct >= 0 ? "+" : "") + V9.formatFrNum(a.derivatives.fundingRatePct, 4) + " %")
+        : (a.isSwap ? "n.d." : "Spot");
+      const oiTxt = a.derivatives.oiUsd !== null
+        ? V9.formatCompactUsd(a.derivatives.oiUsd)
+        : (a.derivatives.oiContracts !== null ? V9.formatFrNum(a.derivatives.oiContracts, 0) + " cts" : (a.isSwap ? "n.d." : "Spot"));
+      const ob = a.derivatives.orderBook;
+      const wallsHtml = ob && ob.valid
+        ? `<div class="analysis-walls-grid">
+            <div class="analysis-wall-col">
+              <h4>Murs Bid (${Math.round(ob.bidPct)} %)</h4>
+              ${ob.topBids.map((w) => `<div class="analysis-wall-row bid"><span>${escapeHtmlV080(V9.formatSmartPrice(w.price))}</span><strong>${escapeHtmlV080(V9.formatCompactUsd(w.notional))}</strong></div>`).join("")}
+            </div>
+            <div class="analysis-wall-col">
+              <h4>Murs Ask (${Math.round(ob.askPct)} %)</h4>
+              ${ob.topAsks.map((w) => `<div class="analysis-wall-row ask"><span>${escapeHtmlV080(V9.formatSmartPrice(w.price))}</span><strong>${escapeHtmlV080(V9.formatCompactUsd(w.notional))}</strong></div>`).join("")}
+            </div>
+          </div>`
+        : "";
+
+      body.innerHTML = `
+        <div class="analysis-header-row">
+          <div class="analysis-title-block">
+            <span class="analysis-symbol">${escapeHtmlV080(a.symbol)}</span>
+            <span class="analysis-price">${escapeHtmlV080(V9.formatSmartPrice(a.lastPrice))}</span>
+            ${chgTxt ? `<span class="analysis-chg ${chgCls}">${escapeHtmlV080(chgTxt)}</span>` : ""}
+          </div>
+          <span class="status-tag ${escapeHtmlV080(a.alignmentClass)}">${escapeHtmlV080(a.alignment)}</span>
+        </div>
+
+        <div class="daily-tf-row" style="margin-bottom:10px;">
+          <span class="tf-chip ${tfClass(a.trends["4H"])}">4H : ${escapeHtmlV080(a.trends["4H"])}</span>
+          <span class="tf-chip ${tfClass(a.trends["1H"])}">1H : ${escapeHtmlV080(a.trends["1H"])}</span>
+          <span class="tf-chip ${tfClass(a.trends["15m"])}">15m : ${escapeHtmlV080(a.trends["15m"])}</span>
+        </div>
+
+        <div class="analysis-summary-box">
+          <div class="analysis-summary-title">Synthèse en français clair · ${escapeHtmlV080(a.updatedParis)}</div>
+          <ul class="analysis-summary-list">
+            ${a.summaryLines.map((l) => `<li>${escapeHtmlV080(l)}</li>`).join("")}
+          </ul>
+        </div>
+
+        <div class="analysis-kpi-grid">
+          <div class="analysis-kpi-box">
+            <div class="analysis-kpi-lbl">Volume 15m vs moy. 20</div>
+            <div class="analysis-kpi-val">${a.volume.ratio !== null ? escapeHtmlV080(V9.formatFrNum(a.volume.ratio, 2) + "×") : "n.d."}</div>
+            <div class="analysis-kpi-sub">${escapeHtmlV080(a.volume.label)}</div>
+          </div>
+          <div class="analysis-kpi-box">
+            <div class="analysis-kpi-lbl">Volatilité</div>
+            <div class="analysis-kpi-val">${escapeHtmlV080(a.volatility.level)}</div>
+            <div class="analysis-kpi-sub">${a.volatility.amplitude24hPct !== null ? "Amp. 24h : " + escapeHtmlV080(V9.formatFrNum(a.volatility.amplitude24hPct, 1) + " %") : (a.volatility.atrPct !== null ? "ATR 1H : " + escapeHtmlV080(V9.formatFrNum(a.volatility.atrPct, 2) + " %") : "—")}</div>
+          </div>
+          <div class="analysis-kpi-box">
+            <div class="analysis-kpi-lbl">Funding OKX</div>
+            <div class="analysis-kpi-val">${escapeHtmlV080(fTxt)}</div>
+            <div class="analysis-kpi-sub">${a.isSwap ? "Prochain : " + escapeHtmlV080(a.derivatives.nextFundingParis) : "Paire Spot"}</div>
+          </div>
+          <div class="analysis-kpi-box">
+            <div class="analysis-kpi-lbl">Open Interest &amp; Carnet</div>
+            <div class="analysis-kpi-val">${escapeHtmlV080(oiTxt)}</div>
+            <div class="analysis-kpi-sub">${ob && ob.valid ? escapeHtmlV080(ob.dominance) : "Carnet n.d."}</div>
+          </div>
+        </div>
+
+        ${rangePct !== null ? `
+        <div class="analysis-kpi-box" style="margin-bottom:8px;">
+          <div class="analysis-kpi-lbl">Niveaux clés observés (range 4H) · Prix à <strong>${rangePct} %</strong> du range</div>
+          <div class="range-bar-wrap">
+            <div class="range-bar-track"><div class="range-bar-fill" style="width:${rangePct}%;"></div></div>
+            <div class="range-bar-labels">
+              <span>Bas 4H : ${escapeHtmlV080(V9.formatSmartPrice(a.levels4H.low))}</span>
+              <span>Haut 4H : ${escapeHtmlV080(V9.formatSmartPrice(a.levels4H.high))}</span>
+            </div>
+          </div>
+        </div>` : ""}
+        ${wallsHtml}
+      `;
+    } catch (_) {
+      if (seq !== analysisReqSeq) return;
+      body.innerHTML = '<div class="daily-empty">Impossible de charger les données OKX pour le moment. Clique sur « Actualiser ».</div>';
+    }
+  }
+
+  function updateAnalysesPosBadge() {
+    const map = getSavedPositions() || {};
+    const count = Object.values(map).filter((p) => p && Number.isFinite(Number(p.entry)) && Number(p.entry) > 0).length;
+    const badge = document.getElementById("analysesPosBadge");
+    if (badge) badge.textContent = String(count);
+  }
+
+  async function refreshPositionsDiagnostics() {
+    const V9 = window.PrismV090;
+    const healthBody = document.getElementById("portfolioHealthBody");
+    const riskBadge = document.getElementById("portfolioRiskBadge");
+    const listEl = document.getElementById("positionsDiagList");
+    if (!V9 || !healthBody || !listEl) return;
+
+    updateAnalysesPosBadge();
+    const map = getSavedPositions() || {};
+    const entries = Object.entries(map)
+      .map(([instId, pos]) => Object.assign({}, pos, { instId: (pos && pos.instId) || instId }))
+      .filter((p) => p && Number.isFinite(Number(p.entry)) && Number(p.entry) > 0);
+
+    const seq = ++posDiagReqSeq;
+    if (entries.length === 0) {
+      latestPositionsDiagnostics = [];
+      latestPortfolioHealth = V9.computePortfolioHealth([], { ceilingEur: 100 });
+      if (riskBadge) {
+        riskBadge.textContent = "Aucune position";
+        riskBadge.className = "status-tag neutral";
+      }
+      healthBody.innerHTML = `
+        <div class="portfolio-empty-cta">
+          <div>Aucune position ouverte enregistrée en local sur cet appareil.</div>
+          <button type="button" id="jumpAddPositionBtn" class="btn-primary">+ Enregistrer une position</button>
+        </div>
+      `;
+      listEl.innerHTML = '<div class="daily-empty">Enregistre une position dans l’onglet Garde-fou pour afficher son diagnostic en direct.</div>';
+      document.getElementById("jumpAddPositionBtn")?.addEventListener("click", () => {
+        document.querySelector('.side-tab[data-tab="guard"]')?.click();
+        setTimeout(() => document.getElementById("posEntry")?.focus(), 80);
+      });
+      return;
+    }
+
+    listEl.innerHTML = '<div class="daily-empty">Calcul du diagnostic en direct sur OKX…</div>';
+
+    const diagnostics = await Promise.all(entries.map(async (pos) => {
+      const instId = String(pos.instId || "").toUpperCase();
+      const isSwap = instId.endsWith("-SWAP");
+      const [ticker, c4h, c1h, c15, funding] = await Promise.all([
+        fetchOkxTicker(instId).catch(() => null),
+        fetchOkxCandles(instId, "4H", 1).catch(() => []),
+        fetchOkxCandles(instId, "1H", 1).catch(() => []),
+        fetchOkxCandles(instId, "15m", 1).catch(() => []),
+        isSwap ? fetchOkxFunding(instId).catch(() => null) : Promise.resolve(null)
+      ]);
+      const lastPrice = ticker && Number.isFinite(Number(ticker.last))
+        ? Number(ticker.last)
+        : (c15.length ? Number(c15[c15.length - 1].close) : null);
+      const trends = {
+        "4H": V9.detectCandleTrend(c4h),
+        "1H": V9.detectCandleTrend(c1h),
+        "15m": V9.detectCandleTrend(c15)
+      };
+      const fundingRate = funding ? Number(funding.fundingRate ?? funding.rate) : null;
+      const nextFundingTime = funding ? Number(funding.nextFundingTime ?? funding.nextTime) : null;
+
+      return V9.computePositionDiagnostic(pos, { lastPrice, trends, fundingRate, nextFundingTime }, { ceilingEur: 100 });
+    }));
+
+    if (seq !== posDiagReqSeq) return;
+
+    latestPositionsDiagnostics = diagnostics;
+    const health = V9.computePortfolioHealth(diagnostics, { ceilingEur: 100 });
+    latestPortfolioHealth = health;
+
+    if (riskBadge) {
+      riskBadge.textContent = health.riskStatus;
+      riskBadge.className = "status-tag " + health.riskStatusClass;
+    }
+
+    const totalPnlTxt = health.totalPnlUsdc !== null
+      ? ((health.totalPnlUsdc >= 0 ? "+" : "") + V9.formatFrNum(health.totalPnlUsdc, 2) + " USDC")
+      : "n.d.";
+    const totalPnlCls = health.totalPnlUsdc !== null ? (health.totalPnlUsdc >= 0 ? "up" : "down") : "";
+    const fund24Txt = (health.funding24hUsdc >= 0 ? "+" : "") + V9.formatFrNum(health.funding24hUsdc, 2) + " USDC";
+    const fund24Sub = health.funding24hUsdc < 0 ? "Coût estimé (payé)" : (health.funding24hUsdc > 0 ? "Crédit estimé (reçu)" : "Neutre");
+
+    healthBody.innerHTML = `
+      <div class="portfolio-health-grid">
+        <div class="analysis-kpi-box">
+          <div class="analysis-kpi-lbl">Positions ouvertes</div>
+          <div class="analysis-kpi-val">${health.positionCount} (${health.longCount} L / ${health.shortCount} S)</div>
+          <div class="analysis-kpi-sub">Marge : ${escapeHtmlV080(V9.formatFrNum(health.totalMarginUsdc, 2))} USDC</div>
+        </div>
+        <div class="analysis-kpi-box">
+          <div class="analysis-kpi-lbl">Exposition notionnelle</div>
+          <div class="analysis-kpi-val">${escapeHtmlV080(V9.formatFrNum(health.totalNotionalUsdc, 2))} USDC</div>
+          <div class="analysis-kpi-sub">Latent : <span class="analysis-chg ${totalPnlCls}">${escapeHtmlV080(totalPnlTxt)}</span></div>
+        </div>
+        <div class="analysis-kpi-box">
+          <div class="analysis-kpi-lbl">Risque cumulé au stop</div>
+          <div class="analysis-kpi-val">${escapeHtmlV080(V9.formatFrNum(health.totalRiskUsdc, 2))} USDC / ${health.ceilingEur} €</div>
+          <div class="analysis-kpi-sub">${Math.round(health.riskPctOfCeiling)} % du plafond</div>
+        </div>
+        <div class="analysis-kpi-box">
+          <div class="analysis-kpi-lbl">Funding estimé / 24 h</div>
+          <div class="analysis-kpi-val">${escapeHtmlV080(fund24Txt)}</div>
+          <div class="analysis-kpi-sub">${escapeHtmlV080(fund24Sub)}</div>
+        </div>
+      </div>
+      <ul class="portfolio-corr-list">
+        ${health.correlationNotes.map((n) => `<li>${escapeHtmlV080(n)}</li>`).join("")}
+      </ul>
+    `;
+
+    const tfClass = (t) => t === "Haussier" ? "bull" : (t === "Baissier" ? "bear" : "");
+    listEl.innerHTML = diagnostics.map((d, idx) => {
+      const pnlCls = d.roePct !== null ? (d.roePct >= 0 ? "up" : "down") : "";
+      const pnlTxt = d.pnlUsdc !== null
+        ? `${d.pnlUsdc >= 0 ? "+" : ""}${V9.formatFrNum(d.pnlUsdc, 2)} USDC (${d.roePct >= 0 ? "+" : ""}${V9.formatFrNum(d.roePct, 2)} %)`
+        : (d.roePct !== null ? `${d.roePct >= 0 ? "+" : ""}${V9.formatFrNum(d.roePct, 2)} % ROE` : "n.d.");
+      const stopTxt = d.distStopPct !== null ? V9.formatFrNum(d.distStopPct, 2) + " %" : "Non défini";
+      const liqTxt = d.distLiqPct !== null ? V9.formatFrNum(d.distLiqPct, 2) + " %" : "Non définie";
+      const tpTxt = d.distTpPct !== null ? V9.formatFrNum(d.distTpPct, 2) + " %" : "Non défini";
+      const f8Txt = d.funding8hUsdc !== null
+        ? `${d.funding8hUsdc >= 0 ? "+" : ""}${V9.formatFrNum(d.funding8hUsdc, 2)} USDC (${d.fundingDirection})`
+        : "n.d.";
+      const riskTxt = d.riskUsdc !== null
+        ? `${V9.formatFrNum(d.riskUsdc, 2)} USDC / ${d.ceilingEur} €`
+        : "Stop/marge manquant";
+
+      return `
+        <div class="pos-diag-card" data-diag-idx="${idx}">
+          <div class="pos-diag-head">
+            <div class="pos-diag-title">
+              <span>${escapeHtmlV080(d.symbol)}</span>
+              <span class="status-tag ${d.side === "SHORT" ? "bear" : "bull"}">${escapeHtmlV080(d.side)} ${escapeHtmlV080(V9.formatFrNum(d.leverage, 1))}×</span>
+              <span class="status-tag ${escapeHtmlV080(d.riskStatusClass)}">${escapeHtmlV080(d.riskStatus)}</span>
+            </div>
+            <div class="pos-diag-pnl ${pnlCls}">${escapeHtmlV080(pnlTxt)}</div>
+          </div>
+
+          <div class="pos-diag-meta">
+            <div>Entrée : <strong>${escapeHtmlV080(V9.formatSmartPrice(d.entry))}</strong> · Prix : <strong>${escapeHtmlV080(V9.formatSmartPrice(d.lastPrice))}</strong></div>
+            <div>Risque stop : <strong>${escapeHtmlV080(riskTxt)}</strong></div>
+            <div>Funding / 8 h : <strong>${escapeHtmlV080(f8Txt)}</strong></div>
+            <div>Alignement : <span class="status-tag ${escapeHtmlV080(d.marketAlignmentClass)}">${escapeHtmlV080(d.marketAlignment)}</span></div>
+          </div>
+
+          <div class="pos-diag-distances">
+            <div class="dist-pill ${d.stopAlert !== "none" ? escapeHtmlV080(d.stopAlert) : ""}">
+              <span class="dist-lbl">Dist. Stop</span>
+              <span class="dist-val">${escapeHtmlV080(stopTxt)}</span>
+            </div>
+            <div class="dist-pill ${d.liqAlert !== "none" ? escapeHtmlV080(d.liqAlert) : ""}">
+              <span class="dist-lbl">Dist. Liquidation</span>
+              <span class="dist-val">${escapeHtmlV080(liqTxt)}</span>
+            </div>
+            <div class="dist-pill">
+              <span class="dist-lbl">Dist. Objectif TP</span>
+              <span class="dist-val">${escapeHtmlV080(tpTxt)}</span>
+            </div>
+          </div>
+
+          <div class="daily-tf-row">
+            <span class="tf-chip ${tfClass(d.trends["4H"])}">4H : ${escapeHtmlV080(d.trends["4H"])}</span>
+            <span class="tf-chip ${tfClass(d.trends["1H"])}">1H : ${escapeHtmlV080(d.trends["1H"])}</span>
+            <span class="tf-chip ${tfClass(d.trends["15m"])}">15m : ${escapeHtmlV080(d.trends["15m"])}</span>
+          </div>
+
+          <div class="pos-diag-actions">
+            <button type="button" class="btn-mini pos-diag-open-btn" data-inst="${escapeHtmlV080(d.instId)}">📈 Ouvrir sur le graphique</button>
+            <button type="button" class="btn-mini pos-diag-copy-btn" data-diag-idx="${idx}">📋 Copier le diagnostic</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    listEl.querySelectorAll(".pos-diag-open-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const inst = btn.dataset.inst;
+        if (inst) loadAssetAndTimeframe(inst, state.tf);
+      });
+    });
+
+    listEl.querySelectorAll(".pos-diag-copy-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.dataset.diagIdx);
+        const diag = latestPositionsDiagnostics[idx];
+        if (!diag) return;
+        const txt = V9.formatPositionDiagnosticText(diag, latestPortfolioHealth, Date.now());
+        copyTextWithFallback(txt, btn, "📋 Copier le diagnostic");
+      });
+    });
+  }
+
+  function initV090Bindings() {
+    updateAnalysesPosBadge();
+    renderAnalysisPairPills();
+
+    document.getElementById("analysisPairPills")?.addEventListener("click", (e) => {
+      const btn = e.target.closest && e.target.closest(".analysis-pair-pill");
+      if (!btn || !btn.dataset.inst) return;
+      refreshCryptoAnalysis(btn.dataset.inst);
+    });
+
+    document.getElementById("analysisRefreshBtn")?.addEventListener("click", () => {
+      refreshCryptoAnalysis(analysisTargetInst || state.instId);
+    });
+
+    document.getElementById("analysisCopyBtn")?.addEventListener("click", (e) => {
+      const V9 = window.PrismV090;
+      if (!V9 || !latestCryptoAnalysis) return;
+      const txt = V9.formatCryptoAnalysisText(latestCryptoAnalysis, Date.now());
+      copyTextWithFallback(txt, e.currentTarget, "📋 Copier la fiche");
+    });
+
+    document.getElementById("positionsDiagRefreshBtn")?.addEventListener("click", () => {
+      refreshPositionsDiagnostics();
+    });
+
+    document.querySelector('.side-tab[data-tab="analyses"]')?.addEventListener("click", () => {
+      refreshCryptoAnalysis(analysisTargetInst || state.instId);
+      refreshPositionsDiagnostics();
+    });
+  }
+
   // Boot
   document.addEventListener("DOMContentLoaded", () => {
     initCharts();
@@ -6717,6 +7146,7 @@
     initV060Bindings();
     initV070Bindings();
     initV080Bindings();
+    initV090Bindings();
     importSyncFromHash();
     updateClockAndSession();
     setInterval(updateClockAndSession, 1000);
