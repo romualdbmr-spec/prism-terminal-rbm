@@ -20,7 +20,9 @@
     watchLevels: "prism_v052_watch_levels",
     wlPrefs: "prism_v052_wl_prefs",
     uiMode: "prism_v080_mode",
-    privateSetups: "prism_v080_private_setups"
+    privateSetups: "prism_v080_private_setups",
+    closedTrades: "prism_v100_closed_trades",
+    oiHistory: "prism_v100_oi_history"
   };
 
   const state = {
@@ -5786,7 +5788,8 @@
       flags,
       journal: getJournal(),
       mode: getUiMode(),
-      privateSetups: getPrivateSetups()
+      privateSetups: getPrivateSetups(),
+      closedTrades: getClosedTrades()
     };
   }
 
@@ -5847,7 +5850,16 @@
     renderManualDrawings();
     renderFavorites();
     updateExpressCheckUI();
+    if (Array.isArray(data.closedTrades) && data.closedTrades.length) {
+      const existingCT = getClosedTrades();
+      const byId = new Map(existingCT.map(t => [t.id, t]));
+      for (const t of data.closedTrades) {
+        if (t && t.id && !byId.has(String(t.id))) byId.set(String(t.id), t);
+      }
+      saveClosedTrades(Array.from(byId.values()));
+    }
     if (typeof renderPrivateSetupsList === "function") renderPrivateSetupsList();
+    if (typeof renderPerfTab === "function") renderPerfTab();
     return true;
   }
 
@@ -5965,14 +5977,20 @@
         fetch(`${OKX_REST}/market/books?instId=${encodeURIComponent(instId)}&sz=20`).then(r => r.json()).catch(() => null)
       ]);
 
+      let liveOiUsd = null;
       if (oiResp && oiResp.code === "0" && Array.isArray(oiResp.data) && oiResp.data[0]) {
         const oiCcy = Number(oiResp.data[0].oiCcy);
         const oi = Number(oiResp.data[0].oi);
+        const apiOiUsd = Number(oiResp.data[0].oiUsd);
+        liveOiUsd = Number.isFinite(apiOiUsd) && apiOiUsd > 0 ? apiOiUsd : ((Number.isFinite(oiCcy) && Number.isFinite(lastPx)) ? oiCcy * lastPx : null);
         setT("derivOiCcy", Number.isFinite(oiCcy) ? fmtNum(oiCcy, 0) + " " + instId.split("-")[0] : (Number.isFinite(oi) ? fmtNum(oi, 0) + " cts" : "n.d."));
-        setT("derivOiUsd", (Number.isFinite(oiCcy) && Number.isFinite(lastPx)) ? fmtCompactUsd(oiCcy * lastPx) : "n.d.");
+        setT("derivOiUsd", Number.isFinite(liveOiUsd) ? fmtCompactUsd(liveOiUsd) : "n.d.");
       } else {
         setT("derivOiCcy", isSwap ? "Indisponible" : "Spot (sans OI)");
         setT("derivOiUsd", "—");
+      }
+      if (typeof refreshAdvancedOrderFlowOKX === "function") {
+        refreshAdvancedOrderFlowOKX(instId, liveOiUsd, lastPx);
       }
 
       if (V && bookResp && bookResp.code === "0" && Array.isArray(bookResp.data) && bookResp.data[0]) {
@@ -6866,6 +6884,7 @@
             ${a.summaryLines.map((l) => `<li>${escapeHtmlV080(l)}</li>`).join("")}
           </ul>
         </div>
+        ${typeof buildAnalysisFlowLineHtml === "function" ? buildAnalysisFlowLineHtml(a.instId) : ""}
 
         <div class="analysis-kpi-grid">
           <div class="analysis-kpi-box">
@@ -7079,8 +7098,19 @@
           </div>
 
           <div class="pos-diag-actions">
-            <button type="button" class="btn-mini pos-diag-open-btn" data-inst="${escapeHtmlV080(d.instId)}">📈 Ouvrir sur le graphique</button>
-            <button type="button" class="btn-mini pos-diag-copy-btn" data-diag-idx="${idx}">📋 Copier le diagnostic</button>
+            <button type="button" class="btn-mini pos-diag-open-btn" data-inst="${escapeHtmlV080(d.instId)}">📈 Graphique</button>
+            <button type="button" class="btn-mini pos-diag-copy-btn" data-diag-idx="${idx}">📋 Copier</button>
+            <button type="button" class="btn-mini primary pos-diag-close-toggle" data-inst="${escapeHtmlV080(d.instId)}">✓ Clôturer</button>
+          </div>
+          <div class="pos-close-box hidden" data-close-box="${escapeHtmlV080(d.instId)}">
+            <div class="pos-close-grid">
+              <label><span>Prix de sortie</span><input type="number" step="any" class="pos-close-px" value="${Number.isFinite(d.lastPrice) ? escapeHtmlV080(String(d.lastPrice)) : ""}"></label>
+              <label><span>Frais (USDC)</span><input type="number" step="any" class="pos-close-fee" value="0"></label>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn-mini primary pos-close-confirm" data-inst="${escapeHtmlV080(d.instId)}">Valider la clôture → Perf</button>
+              <button type="button" class="btn-mini pos-close-cancel" data-inst="${escapeHtmlV080(d.instId)}">Annuler</button>
+            </div>
           </div>
         </div>
       `;
@@ -7099,7 +7129,50 @@
         const diag = latestPositionsDiagnostics[idx];
         if (!diag) return;
         const txt = V9.formatPositionDiagnosticText(diag, latestPortfolioHealth, Date.now());
-        copyTextWithFallback(txt, btn, "📋 Copier le diagnostic");
+        copyTextWithFallback(txt, btn, "📋 Copier");
+      });
+    });
+
+    listEl.querySelectorAll(".pos-diag-close-toggle").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const inst = btn.dataset.inst;
+        const box = listEl.querySelector(`.pos-close-box[data-close-box="${inst}"]`);
+        if (box) box.classList.toggle("hidden");
+      });
+    });
+
+    listEl.querySelectorAll(".pos-close-cancel").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const inst = btn.dataset.inst;
+        const box = listEl.querySelector(`.pos-close-box[data-close-box="${inst}"]`);
+        if (box) box.classList.add("hidden");
+      });
+    });
+
+    listEl.querySelectorAll(".pos-close-confirm").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const V10 = window.PrismV100;
+        const inst = btn.dataset.inst;
+        if (!V10 || !inst) return;
+        const box = listEl.querySelector(`.pos-close-box[data-close-box="${inst}"]`);
+        const exitPx = Number(box?.querySelector(".pos-close-px")?.value);
+        const feeUsd = Number(box?.querySelector(".pos-close-fee")?.value || 0);
+        if (!Number.isFinite(exitPx) || exitPx <= 0) return;
+        const map = getSavedPositions() || {};
+        const pos = map[inst];
+        if (!pos) return;
+        const closed = V10.buildClosedTradeFromPosition(Object.assign({}, pos, { instId: inst }), exitPx, feeUsd, Date.now(), "Clôturé depuis Analyses");
+        if (!closed) return;
+        const list = getClosedTrades();
+        list.push(closed);
+        saveClosedTrades(list);
+        delete map[inst];
+        savePositions(map);
+        loadPositionInputsForAsset();
+        updateExpressCheckUI();
+        refreshPositionsDiagnostics();
+        if (typeof renderPerfTab === "function") renderPerfTab();
+        showPosImportToast(`Position ${inst.split("-")[0]} clôturée et archivée dans Perf`);
       });
     });
   }
@@ -7135,6 +7208,456 @@
     });
   }
 
+  // =========================================================================
+  // v1.0.0 : PERFORMANCE PRO, IMPORT CSV OKX, FLUX D'ORDRES AVANCÉ & BACKTEST
+  // =========================================================================
+  const ctValCache = {};
+  const latestOrderFlow = {};
+
+  function getClosedTrades() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(STORAGE_KEYS.closedTrades) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveClosedTrades(list) {
+    localStorage.setItem(STORAGE_KEYS.closedTrades, JSON.stringify(Array.isArray(list) ? list : []));
+    updatePerfCountBadge();
+  }
+
+  function updatePerfCountBadge() {
+    const el = document.getElementById("perfCountBadge");
+    if (el) el.textContent = String(getClosedTrades().length);
+  }
+
+  function getOiHistoryMap() {
+    try {
+      const obj = JSON.parse(localStorage.getItem(STORAGE_KEYS.oiHistory) || "{}");
+      return obj && typeof obj === "object" && !Array.isArray(obj) ? obj : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function recordOiSnapshot(instId, oiUsd, price) {
+    if (!instId || !Number.isFinite(oiUsd) || oiUsd <= 0) return [];
+    const map = getOiHistoryMap();
+    const list = Array.isArray(map[instId]) ? map[instId] : [];
+    const now = Date.now();
+    const last = list[list.length - 1];
+    // Avoid spamming identical points < 15s apart unless OI actually moved
+    if (!last || (now - last.ts) >= 15000 || Math.abs(last.oiUsd - oiUsd) / oiUsd > 0.0001) {
+      list.push({ ts: now, oiUsd: Number(oiUsd.toFixed(2)), price: Number.isFinite(price) ? price : null });
+      if (list.length > 60) list.splice(0, list.length - 60);
+      map[instId] = list;
+      try { localStorage.setItem(STORAGE_KEYS.oiHistory, JSON.stringify(map)); } catch (_) {}
+    }
+    return list;
+  }
+
+  async function getOkxCtVal(instId) {
+    if (!instId || !instId.endsWith("-SWAP")) return 1;
+    if (ctValCache[instId]) return ctValCache[instId];
+    try {
+      const r = await fetch(`${OKX_REST}/public/instruments?instType=SWAP&instId=${encodeURIComponent(instId)}`).then(x => x.json());
+      const ctVal = Number(r?.data?.[0]?.ctVal);
+      if (Number.isFinite(ctVal) && ctVal > 0) {
+        ctValCache[instId] = ctVal;
+        return ctVal;
+      }
+    } catch (_) {}
+    return 1;
+  }
+
+  function buildAnalysisFlowLineHtml(instId) {
+    const V10 = window.PrismV100;
+    const f = latestOrderFlow[instId];
+    if (!V10 || !f) return "";
+    const parts = [];
+    if (f.cvd && f.cvd.valid) {
+      parts.push(`CVD (100 tr.) : ${f.cvd.netDeltaUsd >= 0 ? "+" : ""}${V10.formatCompactUsd(f.cvd.netDeltaUsd)} (${f.cvd.buyPct.toFixed(0)} % acheteurs)`);
+    }
+    if (f.liq && f.liq.valid) {
+      parts.push(`Liq. récentes : ${V10.formatCompactUsd(f.liq.totalLiqUsd)} (Longs ${f.liq.longPct.toFixed(0)} %)`);
+    }
+    if (parts.length === 0) return "";
+    return `<div class="analysis-flow-line"><strong>Flux d'ordres OKX :</strong> ${escapeHtmlV080(parts.join(" · "))}</div>`;
+  }
+
+  async function refreshAdvancedOrderFlowOKX(instId, liveOiUsd, lastPx) {
+    const V10 = window.PrismV100;
+    if (!V10 || !instId) return;
+    const isSwap = instId.endsWith("-SWAP");
+    const uly = instId.replace(/-SWAP$/i, "");
+    const setT = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+
+    // 1. Record & render OI History (100 % real CORS-safe OKX snapshots)
+    const oiPts = (isSwap && Number.isFinite(liveOiUsd) && liveOiUsd > 0)
+      ? recordOiSnapshot(instId, liveOiUsd, lastPx)
+      : (getOiHistoryMap()[instId] || []);
+    const oiSummary = V10.computeOiHistorySummary(oiPts);
+    const oiPctEl = document.getElementById("derivOiHistPct");
+    const oiRegEl = document.getElementById("derivOiRegime");
+    const oiChartEl = document.getElementById("derivOiHistChart");
+    if (oiPctEl) {
+      if (oiSummary.valid && oiSummary.pointsCount >= 2) {
+        const sign = oiSummary.oiChangePct >= 0 ? "+" : "";
+        oiPctEl.textContent = `${sign}${oiSummary.oiChangePct.toFixed(2)} % (${oiSummary.pointsCount} pts)`;
+        oiPctEl.className = "status-tag " + (oiSummary.oiChangePct > 0.05 ? "bull" : (oiSummary.oiChangePct < -0.05 ? "bear" : "neutral"));
+      } else {
+        oiPctEl.textContent = isSwap ? `${oiSummary.pointsCount} pt` : "Spot";
+        oiPctEl.className = "status-tag neutral";
+      }
+    }
+    if (oiRegEl) {
+      oiRegEl.textContent = isSwap ? oiSummary.regimeLabel : "Paire Spot (sans Open Interest dérivés).";
+      oiRegEl.className = "oi-regime-pill " + (isSwap ? oiSummary.regimeTone : "");
+    }
+    if (oiChartEl) {
+      oiChartEl.innerHTML = oiSummary.values.length >= 2
+        ? V10.renderSparklineSvg(oiSummary.values, { height: 76, ariaLabel: "Historique Open Interest OKX" })
+        : '<div class="svg-empty">Courbe tracée dès 2 relevés OKX (clique sur Actualiser ou laisse ouvert).</div>';
+    }
+
+    // 2. Fetch ctVal, recent trades (CVD), and recent liquidations (SWAP)
+    try {
+      const [ctVal, tradesResp, liqResp] = await Promise.all([
+        getOkxCtVal(instId),
+        fetch(`${OKX_REST}/market/trades?instId=${encodeURIComponent(instId)}&limit=100`).then(r => r.json()).catch(() => null),
+        isSwap
+          ? fetch(`${OKX_REST}/public/liquidation-orders?instType=SWAP&state=filled&uly=${encodeURIComponent(uly)}&limit=40`).then(r => r.json()).catch(() => null)
+          : Promise.resolve(null)
+      ]);
+
+      const cvd = V10.computeCvdFromTrades(tradesResp?.code === "0" ? tradesResp.data : [], isSwap ? ctVal : 1);
+      const liq = V10.computeLiquidationsSummary(liqResp?.code === "0" ? liqResp.data : [], ctVal);
+      latestOrderFlow[instId] = { cvd, liq, oiSummary, ts: Date.now() };
+
+      // Render CVD
+      const cvdBadge = document.getElementById("derivCvdBadge");
+      const cvdBuyBar = document.getElementById("derivCvdBuyBar");
+      const cvdSellBar = document.getElementById("derivCvdSellBar");
+      const cvdChart = document.getElementById("derivCvdChart");
+      if (cvd.valid) {
+        if (cvdBadge) {
+          cvdBadge.textContent = cvd.statusLabel;
+          cvdBadge.className = "status-tag " + (cvd.buyPct >= 58 ? "bull" : (cvd.sellPct >= 58 ? "bear" : "neutral"));
+        }
+        if (cvdBuyBar) cvdBuyBar.style.width = cvd.buyPct.toFixed(1) + "%";
+        if (cvdSellBar) cvdSellBar.style.width = cvd.sellPct.toFixed(1) + "%";
+        setT("derivCvdBuyLbl", `Acheteurs ${cvd.buyPct.toFixed(1)} % (${V10.formatCompactUsd(cvd.buyVolUsd)})`);
+        setT("derivCvdSellLbl", `Vendeurs ${cvd.sellPct.toFixed(1)} % (${V10.formatCompactUsd(cvd.sellVolUsd)})`);
+        setT("derivCvdDelta", (cvd.netDeltaUsd >= 0 ? "+" : "") + V10.formatCompactUsd(cvd.netDeltaUsd));
+        setT("derivCvdVol", V10.formatCompactUsd(cvd.totalVolUsd));
+        if (cvdChart) {
+          cvdChart.innerHTML = V10.renderSparklineSvg(cvd.series.map(p => p.cumDelta), { height: 76, includeZero: true, ariaLabel: "Courbe CVD OKX" });
+        }
+      } else {
+        if (cvdBadge) { cvdBadge.textContent = "Indisponible"; cvdBadge.className = "status-tag neutral"; }
+        setT("derivCvdDelta", "—");
+        setT("derivCvdVol", "—");
+        if (cvdChart) cvdChart.innerHTML = '<div class="svg-empty">Donnée indisponible pour cette paire.</div>';
+      }
+
+      // Render Liquidations
+      const liqBadge = document.getElementById("derivLiqBadge");
+      const liqLongBar = document.getElementById("derivLiqLongBar");
+      const liqShortBar = document.getElementById("derivLiqShortBar");
+      const liqList = document.getElementById("derivLiqLevels");
+      if (liq.valid) {
+        if (liqBadge) {
+          liqBadge.textContent = liq.dominantLabel;
+          liqBadge.className = "status-tag " + (liq.longPct >= 60 ? "bear" : (liq.shortPct >= 60 ? "bull" : "neutral"));
+        }
+        if (liqLongBar) liqLongBar.style.width = liq.longPct.toFixed(1) + "%";
+        if (liqShortBar) liqShortBar.style.width = liq.shortPct.toFixed(1) + "%";
+        setT("derivLiqLongLbl", `Longs liquidés : ${V10.formatCompactUsd(liq.longLiqUsd)} (${liq.longCount})`);
+        setT("derivLiqShortLbl", `Shorts liquidés : ${V10.formatCompactUsd(liq.shortLiqUsd)} (${liq.shortCount})`);
+        if (liqList) {
+          liqList.innerHTML = liq.recentLevels.map(lv => {
+            const tStr = window.PrismLotB ? window.PrismLotB.formatParisTimeHM(lv.ts) : "";
+            return `<div class="liq-row">
+              <span class="liq-side ${lv.posSide === "LONG" ? "long" : "short"}">${lv.posSide}</span>
+              <span>${fmtPx(lv.price)}</span>
+              <strong>${V10.formatCompactUsd(lv.usd)}</strong>
+              <span class="perf-trade-meta">${escapeHtmlV080(tStr)}</span>
+            </div>`;
+          }).join("");
+        }
+      } else {
+        if (liqBadge) { liqBadge.textContent = isSwap ? "Aucune récente" : "Spot"; liqBadge.className = "status-tag neutral"; }
+        setT("derivLiqLongLbl", "Longs liquidés : 0 $");
+        setT("derivLiqShortLbl", "Shorts liquidés : 0 $");
+        if (liqList) liqList.innerHTML = `<p class="empty-msg">${isSwap ? "Aucune liquidation récente renvoyée par OKX pour cette paire." : "Paire Spot (sans liquidations perpétuels)."}</p>`;
+      }
+    } catch (_) {
+      // Silent neutral fallback, zero console errors
+    }
+  }
+
+  function renderPerfTab() {
+    const V10 = window.PrismV100;
+    if (!V10) return;
+    updatePerfCountBadge();
+    const trades = getClosedTrades();
+    const stats = V10.computeClosedTradesStats(trades);
+    const setT = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+
+    setT("perfCountVal", String(stats.count));
+    setT("perfWinRateVal", stats.count > 0 ? `${stats.winRatePct.toFixed(1)} % (${stats.wins}G/${stats.losses}P)` : "—");
+    const pnlEl = document.getElementById("perfNetPnlVal");
+    if (pnlEl) {
+      pnlEl.textContent = `${stats.netPnlUsd >= 0 ? "+" : ""}${stats.netPnlUsd.toFixed(2)} USDC`;
+      pnlEl.style.color = stats.netPnlUsd > 0 ? "#22c55e" : (stats.netPnlUsd < 0 ? "#ef4444" : "");
+    }
+    setT("perfPfVal", stats.profitFactorLabel);
+    setT("perfDdVal", stats.maxDrawdownUsd > 0 ? `-${stats.maxDrawdownUsd.toFixed(2)} USDC${stats.maxDrawdownPct > 0 ? ` (-${stats.maxDrawdownPct.toFixed(1)} %)` : ""}` : "0,00 USDC");
+    setT("perfExpVal", stats.count > 0
+      ? `${stats.expectancyUsd >= 0 ? "+" : ""}${stats.expectancyUsd.toFixed(2)} $${stats.avgRMultiple !== null ? ` · ${stats.avgRMultiple >= 0 ? "+" : ""}${stats.avgRMultiple.toFixed(2)} R` : ""}`
+      : "—");
+    setT("perfAvgWlVal", stats.count > 0 ? `+${stats.avgWinUsd.toFixed(1)} $ / ${stats.avgLossUsd.toFixed(1)} $` : "—");
+    setT("perfBestWorstVal", (stats.bestTrade && stats.worstTrade)
+      ? `+${stats.bestTrade.pnlUsd.toFixed(1)} $ / ${stats.worstTrade.pnlUsd.toFixed(1)} $`
+      : "—");
+
+    const pfBadge = document.getElementById("perfPfBadge");
+    if (pfBadge) {
+      pfBadge.textContent = `PF ${stats.profitFactorLabel}`;
+      const cls = stats.profitFactor === null ? (stats.grossProfitUsd > 0 ? "bull" : "neutral")
+        : (stats.profitFactor >= 1.5 ? "bull" : (stats.profitFactor >= 1 ? "warn" : "bear"));
+      pfBadge.className = "status-tag " + cls;
+    }
+
+    const eqVals = stats.equityCurve.map(p => p.equity);
+    const eqRange = document.getElementById("perfEquityRange");
+    if (eqRange) {
+      eqRange.textContent = stats.count > 0
+        ? `Min ${Math.min(...eqVals).toFixed(1)} $ · Max ${Math.max(...eqVals).toFixed(1)} $`
+        : "—";
+    }
+    const eqBox = document.getElementById("perfEquityChart");
+    if (eqBox) {
+      eqBox.innerHTML = stats.count >= 2
+        ? V10.renderSparklineSvg(eqVals, { height: 92, includeZero: true, ariaLabel: "Courbe d'équité cumulée" })
+        : '<div class="svg-empty">Ajoute ou importe au moins 2 trades clôturés pour tracer la courbe d’équité.</div>';
+    }
+
+    const breakEl = document.getElementById("perfBreakdown");
+    if (breakEl) {
+      if (stats.count === 0) {
+        breakEl.innerHTML = "";
+      } else {
+        const sideRow = `<div class="perf-break-row">
+          <span class="perf-chip ${stats.bySide.LONG.netPnlUsd >= 0 ? "bull" : "bear"}">LONG : ${stats.bySide.LONG.count} (${stats.bySide.LONG.winRatePct.toFixed(0)} % · ${stats.bySide.LONG.netPnlUsd >= 0 ? "+" : ""}${stats.bySide.LONG.netPnlUsd.toFixed(1)} $)</span>
+          <span class="perf-chip ${stats.bySide.SHORT.netPnlUsd >= 0 ? "bull" : "bear"}">SHORT : ${stats.bySide.SHORT.count} (${stats.bySide.SHORT.winRatePct.toFixed(0)} % · ${stats.bySide.SHORT.netPnlUsd >= 0 ? "+" : ""}${stats.bySide.SHORT.netPnlUsd.toFixed(1)} $)</span>
+        </div>`;
+        const symRow = `<div class="perf-break-row">` + stats.bySymbol.slice(0, 6).map(s =>
+          `<span class="perf-chip ${s.netPnlUsd >= 0 ? "bull" : "bear"}">${escapeHtmlV080(s.symbol)} : ${s.count} (${s.netPnlUsd >= 0 ? "+" : ""}${s.netPnlUsd.toFixed(1)} $)</span>`
+        ).join("") + `</div>`;
+        breakEl.innerHTML = sideRow + symRow;
+      }
+    }
+
+    const listEl = document.getElementById("perfTradesList");
+    if (listEl) {
+      if (trades.length === 0) {
+        listEl.innerHTML = '<div class="daily-empty">Aucun trade clôturé enregistré. Clôture une position ouverte depuis l’onglet Analyses, ajoute un trade ou importe un CSV OKX.</div>';
+      } else {
+        const sorted = [...trades].sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0));
+        listEl.innerHTML = sorted.map(t => {
+          const pnl = Number(t.pnlUsd || 0);
+          const cls = pnl >= 0 ? "bull" : "bear";
+          const rTxt = (t.riskEur && t.riskEur > 0) ? ` · ${(pnl / t.riskEur >= 0 ? "+" : "")}${(pnl / t.riskEur).toFixed(2)}R` : "";
+          const dt = V10.formatParisDateTime(t.closedAt);
+          return `<div class="perf-trade-row">
+            <div class="perf-trade-main">
+              <div class="perf-trade-title">
+                <span>${escapeHtmlV080((t.instId || "").split("-")[0])}</span>
+                <span class="status-tag ${t.side === "SHORT" ? "bear" : "bull"}">${escapeHtmlV080(t.side)}</span>
+              </div>
+              <div class="perf-trade-meta">${escapeHtmlV080(dt)}${t.note ? " · " + escapeHtmlV080(t.note) : ""}</div>
+            </div>
+            <div class="perf-trade-right">
+              <span class="perf-pnl ${cls}">${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)} $${escapeHtmlV080(rTxt)}</span>
+              <button type="button" class="btn-mini perf-del-btn" data-del-id="${escapeHtmlV080(t.id)}" title="Supprimer ce trade">✕</button>
+            </div>
+          </div>`;
+        }).join("");
+
+        listEl.querySelectorAll(".perf-del-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = btn.dataset.delId;
+            const next = getClosedTrades().filter(t => String(t.id) !== String(id));
+            saveClosedTrades(next);
+            renderPerfTab();
+          });
+        });
+      }
+    }
+
+    const btBadge = document.getElementById("btPairBadge");
+    if (btBadge) btBadge.textContent = (state.instId || "BTC").split("-")[0];
+  }
+
+  async function runBacktestFromForm() {
+    const V10 = window.PrismV100;
+    const resBox = document.getElementById("btResultBox");
+    const btn = document.getElementById("btRunBtn");
+    if (!V10 || !resBox) return;
+
+    const tf = document.getElementById("btTfInput")?.value || "1H";
+    const rule = document.getElementById("btRuleInput")?.value || "ema_cross";
+    const direction = document.getElementById("btDirInput")?.value || "BOTH";
+    const stopPct = Number(document.getElementById("btStopInput")?.value) || 2.0;
+    const tpPct = Number(document.getElementById("btTpInput")?.value) || 4.0;
+    const riskEur = Number(document.getElementById("btRiskInput")?.value) || 50;
+    const feePct = Number(document.getElementById("btFeeInput")?.value) ?? 0.10;
+
+    if (btn) btn.disabled = true;
+    resBox.innerHTML = `<div class="daily-empty">Chargement de 300 bougies OKX (${escapeHtmlV080(state.instId)} · ${escapeHtmlV080(tf)})…</div>`;
+
+    try {
+      const candles = await fetchOkxCandles(state.instId, tf, 1);
+      const bt = V10.runFastBacktest(candles, { rule, direction, stopPct, tpPct, riskEur, feePct });
+      if (!bt.valid) {
+        resBox.innerHTML = `<div class="daily-empty">${escapeHtmlV080(bt.error || "Données insuffisantes.")}</div>`;
+        return;
+      }
+      const eqVals = bt.equityCurve.map(p => p.equity);
+      const pnlColor = bt.netPnlEur > 0 ? "#22c55e" : (bt.netPnlEur < 0 ? "#ef4444" : "");
+      resBox.innerHTML = `
+        <div class="kv-grid">
+          <div class="kv"><span>Trades simulés (${bt.candlesUsed} b.)</span><strong>${bt.tradesCount} (${bt.wins}G/${bt.losses}P)</strong></div>
+          <div class="kv"><span>Win Rate</span><strong>${bt.winRatePct.toFixed(1)} %</strong></div>
+          <div class="kv"><span>PnL net simulé</span><strong style="color:${pnlColor}">${bt.netPnlEur >= 0 ? "+" : ""}${bt.netPnlEur.toFixed(2)} €</strong></div>
+          <div class="kv"><span>Profit Factor</span><strong>${escapeHtmlV080(bt.profitFactorLabel)}</strong></div>
+          <div class="kv"><span>Drawdown max</span><strong>-${bt.maxDrawdownEur.toFixed(2)} €</strong></div>
+          <div class="kv"><span>Espérance (R)</span><strong>${bt.expectancyR >= 0 ? "+" : ""}${bt.expectancyR.toFixed(2)} R</strong></div>
+        </div>
+        <div class="svg-chart-box mini-svg">
+          ${bt.tradesCount >= 1
+            ? V10.renderSparklineSvg(eqVals, { height: 76, includeZero: true, ariaLabel: "Courbe d'équité backtest" })
+            : '<div class="svg-empty">Aucun déclenchement sur cette fenêtre de 300 bougies avec ces paramètres.</div>'}
+        </div>
+      `;
+    } catch (_) {
+      resBox.innerHTML = '<div class="daily-empty">Impossible de charger les bougies OKX pour cette simulation.</div>';
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function initV100Bindings() {
+    updatePerfCountBadge();
+    renderPerfTab();
+
+    document.querySelector('.side-tab[data-tab="perf"]')?.addEventListener("click", () => {
+      renderPerfTab();
+    });
+
+    document.getElementById("perfAddToggleBtn")?.addEventListener("click", () => {
+      const form = document.getElementById("perfManualForm");
+      if (!form) return;
+      form.classList.toggle("hidden");
+      const instEl = document.getElementById("perfInstInput");
+      if (instEl && state.instId) instEl.value = state.instId;
+    });
+
+    document.getElementById("perfAddCancelBtn")?.addEventListener("click", () => {
+      document.getElementById("perfManualForm")?.classList.add("hidden");
+    });
+
+    document.getElementById("perfManualForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const V10 = window.PrismV100;
+      if (!V10) return;
+      const tr = V10.normalizeClosedTrade({
+        id: "ct_" + Date.now(),
+        instId: document.getElementById("perfInstInput")?.value || state.instId,
+        side: document.getElementById("perfSideInput")?.value || "LONG",
+        entry: document.getElementById("perfEntryInput")?.value || null,
+        exit: document.getElementById("perfExitInput")?.value || null,
+        pnlUsd: document.getElementById("perfPnlInput")?.value,
+        riskEur: document.getElementById("perfRiskInput")?.value || null,
+        note: document.getElementById("perfNoteInput")?.value || "",
+        closedAt: Date.now(),
+        source: "manual"
+      });
+      if (!tr) return;
+      const list = getClosedTrades();
+      list.push(tr);
+      saveClosedTrades(list);
+      e.target.reset();
+      e.target.classList.add("hidden");
+      renderPerfTab();
+    });
+
+    document.getElementById("perfImportCsvBtn")?.addEventListener("click", () => {
+      document.getElementById("perfCsvFileInput")?.click();
+    });
+
+    document.getElementById("perfCsvFileInput")?.addEventListener("change", (e) => {
+      const V10 = window.PrismV100;
+      const file = e.target.files && e.target.files[0];
+      const statusEl = document.getElementById("perfImportStatus");
+      if (!V10 || !file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = V10.parseOkxCsv(String(reader.result || ""), getClosedTrades());
+        if (res.error) {
+          if (statusEl) { statusEl.textContent = "Import CSV : " + res.error; statusEl.classList.remove("hidden"); }
+          return;
+        }
+        const merged = getClosedTrades().concat(res.imported);
+        saveClosedTrades(merged);
+        if (statusEl) {
+          statusEl.textContent = `${res.imported.length} trade(s) importé(s)${res.duplicates ? ` · ${res.duplicates} doublon(s) ignoré(s)` : ""}${res.skipped ? ` · ${res.skipped} ligne(s) ignorée(s)` : ""}.`;
+          statusEl.classList.remove("hidden");
+        }
+        renderPerfTab();
+      };
+      reader.readAsText(file);
+      e.target.value = "";
+    });
+
+    document.getElementById("perfExportCsvBtn")?.addEventListener("click", () => {
+      const V10 = window.PrismV100;
+      if (!V10) return;
+      const csv = V10.exportClosedTradesCsv(getClosedTrades());
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "prism_performance_" + new Date().toISOString().slice(0, 10) + ".csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    document.getElementById("perfCopyBtn")?.addEventListener("click", (e) => {
+      const V10 = window.PrismV100;
+      if (!V10) return;
+      const stats = V10.computeClosedTradesStats(getClosedTrades());
+      const txt = V10.formatPerfSummaryText(stats, Date.now());
+      copyTextWithFallback(txt, e.currentTarget, "📋 Bilan");
+    });
+
+    document.getElementById("perfClearAllBtn")?.addEventListener("click", () => {
+      if (getClosedTrades().length === 0) return;
+      saveClosedTrades([]);
+      renderPerfTab();
+    });
+
+    document.getElementById("btForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      runBacktestFromForm();
+    });
+  }
+
   // Boot
   document.addEventListener("DOMContentLoaded", () => {
     initCharts();
@@ -7147,6 +7670,7 @@
     initV070Bindings();
     initV080Bindings();
     initV090Bindings();
+    initV100Bindings();
     importSyncFromHash();
     updateClockAndSession();
     setInterval(updateClockAndSession, 1000);

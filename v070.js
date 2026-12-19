@@ -388,6 +388,22 @@
       payload.ps = compactSetups;
     }
 
+    const compactClosed = Array.isArray(d.closedTrades)
+      ? d.closedTrades.slice(-15).map(t => ({
+          id: String(t.id || "").slice(0, 24),
+          i: String(t.instId || "BTC-USDT-SWAP"),
+          s: String(t.side || "LONG").toUpperCase() === "SHORT" ? "S" : "L",
+          e: Number.isFinite(Number(t.entry)) ? Number(t.entry) : null,
+          x: Number.isFinite(Number(t.exit)) ? Number(t.exit) : null,
+          p: Number(Number(t.pnlUsd ?? t.pnl ?? 0).toFixed(2)),
+          r: (t.riskEur !== null && t.riskEur !== undefined && Number.isFinite(Number(t.riskEur))) ? Number(Number(t.riskEur).toFixed(2)) : null,
+          t: Number(t.closedAt) || Date.now()
+        }))
+      : [];
+    if (compactClosed.length > 0) {
+      payload.ct = compactClosed;
+    }
+
     let encoded = toBase64Url(JSON.stringify(payload));
     let truncated = false;
 
@@ -408,6 +424,16 @@
     }
     if (encoded.length > limit && Array.isArray(payload.ps) && payload.ps.length > 0) {
       payload.ps = payload.ps.slice(0, 5).map(s => Object.assign({}, s, { n: "" }));
+      encoded = toBase64Url(JSON.stringify(payload));
+      truncated = true;
+    }
+    if (encoded.length > limit && Array.isArray(payload.ct) && payload.ct.length > 5) {
+      payload.ct = payload.ct.slice(-5);
+      encoded = toBase64Url(JSON.stringify(payload));
+      truncated = true;
+    }
+    if (encoded.length > limit && Array.isArray(payload.ct) && payload.ct.length > 0) {
+      delete payload.ct;
       encoded = toBase64Url(JSON.stringify(payload));
       truncated = true;
     }
@@ -455,6 +481,22 @@
         ? "debutant"
         : (parsed.m === "p" || parsed.m === "pro" ? "pro" : null);
 
+      const decodedClosed = Array.isArray(parsed.ct)
+        ? parsed.ct.filter(x => x && typeof x === "object").map((t, idx) => ({
+            id: String(t.id || ("ct_sync_" + Date.now() + "_" + idx)),
+            instId: String(t.i || t.instId || "BTC-USDT-SWAP"),
+            side: (t.s === "S" || String(t.side || "").toUpperCase() === "SHORT") ? "SHORT" : "LONG",
+            entry: (t.e !== null && t.e !== undefined && Number.isFinite(Number(t.e))) ? Number(t.e) : null,
+            exit: (t.x !== null && t.x !== undefined && Number.isFinite(Number(t.x))) ? Number(t.x) : null,
+            fee: 0,
+            pnlUsd: Number(t.p ?? t.pnlUsd ?? 0),
+            riskEur: (t.r !== null && t.r !== undefined && Number.isFinite(Number(t.r))) ? Number(t.r) : null,
+            closedAt: Number(t.t ?? t.closedAt) || Date.now(),
+            note: "Synchronisé via #sync=",
+            source: "sync"
+          }))
+        : [];
+
       return {
         ok: true,
         data: {
@@ -464,7 +506,8 @@
           flags: parsed.fl && typeof parsed.fl === "object" && !Array.isArray(parsed.fl) ? parsed.fl : {},
           journal: Array.isArray(parsed.j) ? parsed.j : [],
           mode: decodedMode,
-          privateSetups: decodedSetups
+          privateSetups: decodedSetups,
+          closedTrades: decodedClosed
         }
       };
     } catch (e) {

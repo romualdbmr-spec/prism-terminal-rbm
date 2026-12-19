@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>PRISM Terminal · v0.9.0 (OKX)</title>
+  <title>PRISM Terminal · v1.0.0 (OKX)</title>
   <meta name="description" content="Terminal graphique crypto temps réel OKX — Indicateurs PRISM, ÉTAT N55, MTF, Funding, Garde-fou et Replay.">
   <meta name="theme-color" content="#0B111A">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="logo-prism.svg">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=0.9.0">
+  <link rel="stylesheet" href="styles.css?v=1.0.0">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -23,7 +23,7 @@
         <img src="logo-prism.svg" alt="Logo PRISM" class="brand-logo" width="32" height="32">
         <div class="brand-text">
           <span class="brand-title">PRISM Terminal</span>
-          <span class="brand-sub">v0.9.0 · Lecture seule OKX</span>
+          <span class="brand-sub">v1.0.0 · Lecture seule OKX</span>
         </div>
       </div>
 
@@ -287,6 +287,7 @@
           <button class="side-tab active" data-tab="prism" role="tab" aria-selected="true">PRISM</button>
           <button class="side-tab" data-tab="setups" role="tab" aria-selected="false">Mes setups <span id="setupsCountBadge" class="count-pill">0</span></button>
           <button class="side-tab" data-tab="analyses" role="tab" aria-selected="false">Analyses <span id="analysesPosBadge" class="count-pill">0</span></button>
+          <button class="side-tab" data-tab="perf" role="tab" aria-selected="false">Perf <span id="perfCountBadge" class="count-pill">0</span></button>
           <button class="side-tab" data-tab="lotb" role="tab" aria-selected="false">Lot B</button>
           <button class="side-tab" data-tab="deriv" role="tab" aria-selected="false">Dérivés</button>
           <button class="side-tab" data-tab="lists" role="tab" aria-selected="false">Listes</button>
@@ -337,6 +338,127 @@
             <div id="positionsDiagList" class="pos-diag-list">
               <div class="daily-empty">Chargement du diagnostic des positions…</div>
             </div>
+          </div>
+        </div>
+
+        <!-- TAB PERFORMANCE PRO & BACKTEST RAPIDE (v1.0.0 : 100 % local + Import CSV OKX + Backtest causal) -->
+        <div class="tab-pane" id="tab-perf" role="tabpanel">
+          <div class="pedagogical-notice">
+            Constats statistiques et outil pédagogique — aucun conseil en investissement. Historique clôturé 100 % local (inclus dans la synchro QR) et import CSV OKX sans envoi externe.
+          </div>
+
+          <!-- SECTION A : MÉTRIQUES PRO & COURBE D'ÉQUITÉ -->
+          <div class="card" id="perfStatsCard">
+            <div class="card-head">
+              <h2>Performance Pro (clôturé)</h2>
+              <span id="perfPfBadge" class="status-tag neutral">PF —</span>
+            </div>
+            <div class="perf-toolbar">
+              <button type="button" id="perfAddToggleBtn" class="btn-mini primary">+ Ajouter</button>
+              <button type="button" id="perfImportCsvBtn" class="btn-mini" title="Importer un export CSV OKX (100 % local)">⬆ CSV OKX</button>
+              <input type="file" id="perfCsvFileInput" accept=".csv,text/csv" hidden>
+              <button type="button" id="perfExportCsvBtn" class="btn-mini" title="Exporter l'historique clôturé en CSV">⬇ CSV</button>
+              <button type="button" id="perfCopyBtn" class="btn-mini" title="Copier le bilan chiffré en 1 clic">📋 Bilan</button>
+            </div>
+            <div id="perfImportStatus" class="perf-import-status hidden"></div>
+
+            <!-- Formulaire ajout manuel repliable -->
+            <form id="perfManualForm" class="perf-manual-form hidden" autocomplete="off">
+              <div class="perf-form-grid">
+                <label><span>Paire</span><input id="perfInstInput" type="text" placeholder="BTC-USDT-SWAP" value="BTC-USDT-SWAP"></label>
+                <label><span>Sens</span>
+                  <select id="perfSideInput">
+                    <option value="LONG">Long</option>
+                    <option value="SHORT">Short</option>
+                  </select>
+                </label>
+                <label><span>Entrée</span><input id="perfEntryInput" type="number" step="any" placeholder="ex. 0.12389"></label>
+                <label><span>Sortie</span><input id="perfExitInput" type="number" step="any" placeholder="ex. 0.13200"></label>
+                <label><span>PnL net (USDC) *</span><input id="perfPnlInput" type="number" step="any" required placeholder="ex. 42.50"></label>
+                <label><span>Risque initial (€)</span><input id="perfRiskInput" type="number" step="any" placeholder="ex. 50"></label>
+              </div>
+              <label class="perf-note-label"><span>Note (optionnel)</span><input id="perfNoteInput" type="text" maxlength="100" placeholder="ex. Sortie sur niveau 4H"></label>
+              <div class="btn-row">
+                <button type="submit" class="btn-mini primary">Enregistrer le trade</button>
+                <button type="button" id="perfAddCancelBtn" class="btn-mini">Annuler</button>
+              </div>
+            </form>
+
+            <div id="perfKpiGrid" class="kv-grid perf-kpi-grid">
+              <div class="kv"><span>Trades clôturés</span><strong id="perfCountVal">0</strong></div>
+              <div class="kv"><span>Win Rate</span><strong id="perfWinRateVal">—</strong></div>
+              <div class="kv"><span>PnL net cumulé</span><strong id="perfNetPnlVal">0,00 USDC</strong></div>
+              <div class="kv"><span>Profit Factor</span><strong id="perfPfVal">—</strong></div>
+              <div class="kv"><span>Drawdown max</span><strong id="perfDdVal">0,00 USDC</strong></div>
+              <div class="kv"><span>Espérance / R moy.</span><strong id="perfExpVal">—</strong></div>
+              <div class="kv"><span>Gain moy. / Perte moy.</span><strong id="perfAvgWlVal">—</strong></div>
+              <div class="kv"><span>Meilleur / Pire</span><strong id="perfBestWorstVal">—</strong></div>
+            </div>
+
+            <div class="perf-equity-wrap">
+              <div class="perf-subhead">
+                <span>Courbe d'équité cumulée (USDC)</span>
+                <span id="perfEquityRange" class="perf-range-lbl">—</span>
+              </div>
+              <div id="perfEquityChart" class="svg-chart-box">
+                <div class="svg-empty">Ajoute ou importe au moins 2 trades clôturés pour tracer la courbe d'équité.</div>
+              </div>
+            </div>
+
+            <div id="perfBreakdown" class="perf-breakdown"></div>
+          </div>
+
+          <!-- SECTION B : LISTE DES TRADES CLÔTURÉS -->
+          <div class="card" id="perfHistoryCard">
+            <div class="card-head">
+              <h2>Historique clôturé local</h2>
+              <button type="button" id="perfClearAllBtn" class="btn-mini danger-soft" title="Effacer l'historique clôturé local">Vider</button>
+            </div>
+            <div id="perfTradesList" class="perf-trades-list">
+              <div class="daily-empty">Aucun trade clôturé enregistré. Clôture une position ouverte depuis l'onglet Analyses, ajoute un trade ou importe un CSV OKX.</div>
+            </div>
+          </div>
+
+          <!-- SECTION C : SIMULATEUR DE BACKTEST RAPIDE CAUSAL -->
+          <div class="card" id="perfBacktestCard">
+            <div class="card-head">
+              <h2>Backtest rapide (OKX · causal)</h2>
+              <span id="btPairBadge" class="status-tag neutral">BTC</span>
+            </div>
+            <form id="btForm" class="bt-form" autocomplete="off">
+              <div class="perf-form-grid">
+                <label><span>Unité</span>
+                  <select id="btTfInput">
+                    <option value="15m">15m</option>
+                    <option value="1H" selected>1H</option>
+                    <option value="4H">4H</option>
+                  </select>
+                </label>
+                <label><span>Règle pédagogique</span>
+                  <select id="btRuleInput">
+                    <option value="ema_cross">Croisement EMA 9/21</option>
+                    <option value="breakout_20">Cassure 20 bougies</option>
+                    <option value="mean_reversion_20">Retour EMA 20</option>
+                  </select>
+                </label>
+                <label><span>Sens</span>
+                  <select id="btDirInput">
+                    <option value="BOTH">Les deux</option>
+                    <option value="HAUSSIER">Haussier</option>
+                    <option value="BAISSIER">Baissier</option>
+                  </select>
+                </label>
+                <label><span>Stop (%)</span><input id="btStopInput" type="number" step="0.1" min="0.2" max="25" value="2.0"></label>
+                <label><span>Objectif (%)</span><input id="btTpInput" type="number" step="0.1" min="0.2" max="50" value="4.0"></label>
+                <label><span>Risque / trade (€)</span><input id="btRiskInput" type="number" step="5" min="5" max="1000" value="50"></label>
+                <label><span>Frais A/R (%)</span><input id="btFeeInput" type="number" step="0.01" min="0" max="2" value="0.10"></label>
+              </div>
+              <button type="submit" id="btRunBtn" class="btn-primary bt-run-btn">▶ Lancer la simulation (300 bougies OKX)</button>
+            </form>
+            <div id="btResultBox" class="bt-result-box">
+              <div class="daily-empty">Configure les paramètres ci-dessus et lance une simulation causale sur les 300 dernières bougies réelles OKX de la paire active.</div>
+            </div>
+            <p class="card-note">Simulation pédagogique sur l'historique OKX récent (jusqu'à 300 bougies) — les performances passées ne préjugent pas des résultats futurs. Le backtest multi-années viendra avec le Mac Studio.</p>
           </div>
         </div>
 
@@ -576,6 +698,61 @@
                 <h3 class="walls-title ask">Murs Ask (vendeurs)</h3>
                 <div id="derivAskWalls" class="walls-list"><p class="empty-msg">Chargement…</p></div>
               </div>
+            </div>
+          </div>
+
+          <!-- FLUX D'ORDRES AVANCÉ v1.0.0 : CVD (100 derniers trades OKX) -->
+          <div class="card" id="derivCvdCard">
+            <div class="card-head">
+              <h2>Flux d'ordres · CVD (100 trades)</h2>
+              <span id="derivCvdBadge" class="status-tag neutral">—</span>
+            </div>
+            <div class="imb-bar-wrap" aria-label="Volume acheteur vs vendeur (CVD)">
+              <div id="derivCvdBuyBar" class="imb-bar-bid" style="width:50%"></div>
+              <div id="derivCvdSellBar" class="imb-bar-ask" style="width:50%"></div>
+            </div>
+            <div class="imb-labels">
+              <span id="derivCvdBuyLbl">Acheteurs — %</span>
+              <span id="derivCvdSellLbl">Vendeurs — %</span>
+            </div>
+            <div class="kv-grid compact-kv">
+              <div class="kv"><span>Delta net (CVD)</span><strong id="derivCvdDelta">—</strong></div>
+              <div class="kv"><span>Volume échantillon</span><strong id="derivCvdVol">—</strong></div>
+            </div>
+            <div id="derivCvdChart" class="svg-chart-box mini-svg">
+              <div class="svg-empty">Chargement du flux de transactions OKX…</div>
+            </div>
+          </div>
+
+          <!-- FLUX D'ORDRES AVANCÉ v1.0.0 : HISTORIQUE OI LOCAL OKX -->
+          <div class="card" id="derivOiHistCard">
+            <div class="card-head">
+              <h2>Historique Open Interest</h2>
+              <span id="derivOiHistPct" class="status-tag neutral">—</span>
+            </div>
+            <div id="derivOiRegime" class="oi-regime-pill">Collecte locale des relevés OKX en cours…</div>
+            <div id="derivOiHistChart" class="svg-chart-box mini-svg">
+              <div class="svg-empty">Courbe tracée dès 2 relevés OKX en session locale.</div>
+            </div>
+            <p class="card-note">Relevés réels <code>/public/open-interest</code> OKX archivés localement par paire (aucune donnée simulée).</p>
+          </div>
+
+          <!-- FLUX D'ORDRES AVANCÉ v1.0.0 : LIQUIDATIONS RÉCENTES OKX -->
+          <div class="card" id="derivLiqCard">
+            <div class="card-head">
+              <h2>Liquidations récentes OKX</h2>
+              <span id="derivLiqBadge" class="status-tag neutral">—</span>
+            </div>
+            <div class="imb-bar-wrap" aria-label="Liquidations Long vs Short">
+              <div id="derivLiqLongBar" class="imb-bar-ask" style="width:50%"></div>
+              <div id="derivLiqShortBar" class="imb-bar-bid" style="width:50%"></div>
+            </div>
+            <div class="imb-labels">
+              <span id="derivLiqLongLbl">Longs liquidés —</span>
+              <span id="derivLiqShortLbl">Shorts liquidés —</span>
+            </div>
+            <div id="derivLiqLevels" class="walls-list">
+              <p class="empty-msg">Chargement des liquidations OKX…</p>
             </div>
           </div>
         </div>
@@ -1074,11 +1251,12 @@
   </div>
 
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
-  <script src="freq_hist.js?v=0.9.0"></script>
-  <script src="lotb.js?v=0.9.0"></script>
-  <script src="v070.js?v=0.9.0"></script>
-  <script src="v080.js?v=0.9.0"></script>
-  <script src="v090.js?v=0.9.0"></script>
-  <script src="app.js?v=0.9.0"></script>
+  <script src="freq_hist.js?v=1.0.0"></script>
+  <script src="lotb.js?v=1.0.0"></script>
+  <script src="v070.js?v=1.0.0"></script>
+  <script src="v080.js?v=1.0.0"></script>
+  <script src="v090.js?v=1.0.0"></script>
+  <script src="v100.js?v=1.0.0"></script>
+  <script src="app.js?v=1.0.0"></script>
 </body>
 </html>
