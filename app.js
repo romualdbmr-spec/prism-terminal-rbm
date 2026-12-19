@@ -5175,6 +5175,53 @@
     }, 30000);
   }
 
+  // v0.5.4 : IMPORT PRIVÉ DE POSITION PAR FRAGMENT D'URL (#pos=...) — jamais envoyé au serveur ni stocké dans le dépôt
+  function importPositionFromHash() {
+    try {
+      const h = window.location.hash || "";
+      if (!h.startsWith("#pos=")) return null;
+      const raw = h.slice(5);
+      let txt = null;
+      try { txt = decodeURIComponent(raw); JSON.parse(txt); }
+      catch (_) {
+        let b = raw.replace(/-/g, "+").replace(/_/g, "/");
+        while (b.length % 4) b += "=";
+        txt = decodeURIComponent(escape(atob(b)));
+      }
+      let data = JSON.parse(txt);
+      if (!Array.isArray(data)) data = [data];
+      const map = getSavedPositions();
+      let first = null;
+      const okTf = ["1m","5m","15m","1H","4H","1D","1W"];
+      for (const p of data) {
+        if (!p || typeof p.instId !== "string" || !/^[A-Z0-9_\-]{3,40}$/.test(p.instId)) continue;
+        const entry = Number(p.entry);
+        if (!Number.isFinite(entry) || entry <= 0) continue;
+        const num = (v) => (v !== undefined && v !== null && v !== "" && Number.isFinite(Number(v))) ? Number(v) : null;
+        map[p.instId] = { side: String(p.side || "LONG").toUpperCase() === "SHORT" ? "SHORT" : "LONG", entry, stop: num(p.stop), tp: num(p.tp), margin: num(p.margin) };
+        if (!first) first = { instId: p.instId, tf: okTf.includes(p.tf) ? p.tf : null };
+      }
+      if (first) savePositions(map);
+      return first;
+    } catch (e) {
+      console.warn("Import #pos= ignoré", e && e.message);
+      return null;
+    } finally {
+      if ((window.location.hash || "").startsWith("#pos=")) {
+        history.replaceState(null, "", location.pathname + location.search);
+      }
+    }
+  }
+
+  function showPosImportToast(msg) {
+    const el = document.createElement("div");
+    el.id = "posImportToast";
+    el.textContent = msg;
+    el.style.cssText = "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:rgba(15,23,42,.92);color:#E2E8F0;border:1px solid #38BDF8;padding:8px 14px;border-radius:10px;font-size:13px;z-index:9999;pointer-events:none";
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 3500);
+  }
+
   // Boot
   document.addEventListener("DOMContentLoaded", () => {
     initCharts();
@@ -5186,7 +5233,13 @@
     updateClockAndSession();
     setInterval(updateClockAndSession, 1000);
 
-    loadAssetAndTimeframe(state.instId, state.tf);
+    const posImport = importPositionFromHash();
+    if (posImport) {
+      loadAssetAndTimeframe(posImport.instId, posImport.tf || state.tf);
+      showPosImportToast("Position enregistrée en local sur cet appareil");
+    } else {
+      loadAssetAndTimeframe(state.instId, state.tf);
+    }
     fetchMacroData();
     refreshCorrelationMatrix();
     setInterval(refreshCorrelationMatrix, 120000);
