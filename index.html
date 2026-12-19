@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>PRISM Terminal · v0.5.4 (OKX)</title>
+  <title>PRISM Terminal · v0.5.5 (OKX)</title>
   <meta name="description" content="Terminal graphique crypto temps réel OKX — Indicateurs PRISM, ÉTAT N55, MTF, Funding, Garde-fou et Replay.">
   <meta name="theme-color" content="#0B111A">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="logo-prism.svg">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=0.5.3">
+  <link rel="stylesheet" href="styles.css?v=0.5.5">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -23,7 +23,7 @@
         <img src="logo-prism.svg" alt="Logo PRISM" class="brand-logo" width="32" height="32">
         <div class="brand-text">
           <span class="brand-title">PRISM Terminal</span>
-          <span class="brand-sub">v0.5.4 · Lecture seule OKX</span>
+          <span class="brand-sub">v0.5.5 · Lecture seule OKX</span>
         </div>
       </div>
 
@@ -401,6 +401,22 @@
             </div>
           </div>
 
+          <!-- FRÉQUENCE HISTORIQUE CONSTATÉE (v0.5.5 — strictement neutre, garde-fous Victor) -->
+          <div class="card freq-hist-card" id="freqHistCard">
+            <div class="card-head">
+              <h2>Fréquence historique constatée</h2>
+              <div class="pill-group freq-h-pills" id="freqHorizonPills" role="group" aria-label="Horizon fixe">
+                <button type="button" class="pill active" data-h="3">3 bougies</button>
+                <button type="button" class="pill" data-h="5">5 bougies</button>
+              </div>
+            </div>
+            <div class="freq-hist-regime" id="freqHistRegime">Chargement de l'historique…</div>
+            <div class="freq-hist-body" id="freqHistBody">
+              <div class="freq-hist-empty">Analyse des bougies fermées OKX en cours…</div>
+            </div>
+            <p class="card-note freq-hist-disclaimer" id="freqHistDisclaimer">Constat historique brut (hors frais, glissement et funding) — pas une probabilité future, pas un signal.</p>
+          </div>
+
           <!-- FILTRE HORAIRE v4.3 -->
           <div class="card">
             <div class="card-head">
@@ -648,6 +664,7 @@
   </div>
 
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
-  <script src="app.js?v=0.5.3"></script>
+  <script src="freq_hist.js?v=0.5.5"></script>
+  <script src="app.js?v=0.5.5"></script>
 </body>
 </html>

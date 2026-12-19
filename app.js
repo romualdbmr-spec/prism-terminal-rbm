@@ -29,6 +29,10 @@
     mtf: { "15m": [], "1H": [], "4H": [], "1D": [], "1W": [] },
     fundingHistory: [],
     fundingAvg7Pct: null,
+    freqHistHorizon: 3,
+    freqHistCache: {},
+    latestFreqHist: null,
+    freqHistReqSeq: 0,
     candles1D: [],
     candles1W: [],
     macro: {
@@ -627,6 +631,139 @@
     const byTime = new Map();
     for (const c of rows) byTime.set(c.time, c);
     return Array.from(byTime.values()).sort((a, b) => a.time - b.time);
+  }
+
+  async function fetchOkxCandlesDeep(instId, bar, targetClosed = 1000, seedCandles = []) {
+    const byTime = new Map();
+    if (Array.isArray(seedCandles)) {
+      for (const c of seedCandles) {
+        if (c && Number.isFinite(c.time)) byTime.set(c.time, c);
+      }
+    }
+    if (byTime.size === 0) {
+      const initial = await fetchOkxCandles(instId, bar, 1);
+      for (const c of initial) byTime.set(c.time, c);
+    }
+    let extraPages = 0;
+    while (byTime.size < targetClosed + 1 && extraPages < 4) {
+      let oldestSec = Infinity;
+      for (const t of byTime.keys()) { if (t < oldestSec) oldestSec = t; }
+      if (!Number.isFinite(oldestSec)) break;
+      const oldestMs = oldestSec * 1000;
+      const url = `${OKX_REST}/market/history-candles?instId=${encodeURIComponent(instId)}&bar=${encodeURIComponent(bar)}&after=${oldestMs}&limit=300`;
+      try {
+        const res = await fetch(url);
+        const json = await res.json();
+        if (json.code !== "0" || !Array.isArray(json.data) || json.data.length === 0) break;
+        const parsed = json.data.map(parseOkxCandleRow);
+        const beforeSize = byTime.size;
+        for (const c of parsed) byTime.set(c.time, c);
+        extraPages += 1;
+        if (byTime.size === beforeSize || parsed.length < 50) break;
+      } catch (_) {
+        break;
+      }
+    }
+    return Array.from(byTime.values()).sort((a, b) => a.time - b.time);
+  }
+
+  function fmtSignedPctNeutral(v) {
+    if (!Number.isFinite(v)) return "—";
+    return (v > 0 ? "+" : "") + fmtNum(v, 2) + " %";
+  }
+
+  function renderHistoricalFrequencyResult(res) {
+    const regimeEl = document.getElementById("freqHistRegime");
+    const bodyEl = document.getElementById("freqHistBody");
+    const discEl = document.getElementById("freqHistDisclaimer");
+    if (!regimeEl || !bodyEl || !discEl) return;
+
+    if (!res) {
+      regimeEl.textContent = "Chargement de l'historique…";
+      bodyEl.innerHTML = '<div class="freq-hist-empty">Analyse des bougies fermées OKX en cours…</div>';
+      return;
+    }
+
+    discEl.textContent = res.disclaimer;
+
+    if (res.status === "unsupported_tf") {
+      regimeEl.textContent = `UT active : ${res.tf} · Horizon : ${res.horizon} bougies`;
+      bodyEl.innerHTML = '<div class="freq-hist-empty">Disponible uniquement sur les unités de temps 15m, 1H, 4H et 1D.</div>';
+      return;
+    }
+
+    if (res.status === "insufficient_history" || res.status === "regime_undefined") {
+      regimeEl.textContent = `UT active : ${res.tf} · Horizon : ${res.horizon} bougies`;
+      bodyEl.innerHTML = `<div class="freq-hist-empty">${
+        res.status === "regime_undefined"
+          ? "Régime indéterminé sur la dernière bougie fermée (EMA 20 = EMA 50)."
+          : "Historique fermé insuffisant sur cette unité de temps."
+      }</div>`;
+      return;
+    }
+
+    regimeEl.textContent = `${res.regime.label} · ${res.tf} · H = ${res.horizon} bougies`;
+
+    if (res.status === "insufficient_sample" || !res.sufficient) {
+      // Garde-fou strict Victor : N < 30 => AUCUN pourcentage, AUCUNE médiane, AUCUN Q25–Q75
+      bodyEl.innerHTML = `<div class="freq-hist-empty">Échantillon insuffisant (N = ${res.n})</div>`;
+      return;
+    }
+
+    const eqRow = res.equalCount > 0
+      ? `<div class="freq-hist-row"><span>Clôtures égales (= 0)</span><strong>${fmtNum(res.equalPct, 1)} % (${res.equalCount})</strong></div>`
+      : "";
+
+    bodyEl.innerHTML = `
+      <div class="freq-hist-row"><span>Occurrences retenues (N)</span><strong>${res.n}</strong></div>
+      <div class="freq-hist-row"><span>Clôtures plus hautes (IC 95 % Wilson)</span><strong>${fmtNum(res.upPct, 1)} % <span class="freq-ci">[${fmtNum(res.wilsonLowPct, 1)} % – ${fmtNum(res.wilsonHighPct, 1)} %]</span></strong></div>
+      <div class="freq-hist-row"><span>Clôtures plus basses</span><strong>${fmtNum(res.downPct, 1)} %</strong></div>
+      ${eqRow}
+      <div class="freq-hist-row"><span>Médiane (${res.horizon} bougies)</span><strong>${fmtSignedPctNeutral(res.medianPct)}</strong></div>
+      <div class="freq-hist-row"><span>Dispersion Q25 – Q75</span><strong>${fmtSignedPctNeutral(res.q25Pct)} à ${fmtSignedPctNeutral(res.q75Pct)}</strong></div>
+    `;
+  }
+
+  async function refreshHistoricalFrequency(instId, tf, seedCandles) {
+    const FH = window.PrismFreqHist;
+    if (!FH) return;
+    const H = state.freqHistHorizon === 5 ? 5 : 3;
+
+    if (!FH.ALLOWED_TFS_MS[tf]) {
+      const res = FH.computeHistoricalFrequency([], tf, H);
+      state.latestFreqHist = res;
+      renderHistoricalFrequencyResult(res);
+      generateCopilotAnalysis();
+      return;
+    }
+
+    const cacheKey = `${instId}|${tf}`;
+    if (Array.isArray(state.freqHistCache[cacheKey]) && state.freqHistCache[cacheKey].length > 0) {
+      const res = FH.computeHistoricalFrequency(state.freqHistCache[cacheKey], tf, H);
+      state.latestFreqHist = res;
+      renderHistoricalFrequencyResult(res);
+      generateCopilotAnalysis();
+      return;
+    }
+
+    const reqSeq = ++state.freqHistReqSeq;
+    state.latestFreqHist = null;
+    renderHistoricalFrequencyResult(null);
+
+    try {
+      const deepCandles = await fetchOkxCandlesDeep(instId, tf, 1000, seedCandles);
+      if (reqSeq !== state.freqHistReqSeq || state.instId !== instId || state.tf !== tf) return;
+      state.freqHistCache[cacheKey] = deepCandles;
+      const res = FH.computeHistoricalFrequency(deepCandles, tf, state.freqHistHorizon === 5 ? 5 : 3);
+      state.latestFreqHist = res;
+      renderHistoricalFrequencyResult(res);
+      generateCopilotAnalysis();
+    } catch (_) {
+      if (reqSeq !== state.freqHistReqSeq) return;
+      const res = FH.computeHistoricalFrequency(seedCandles || [], tf, state.freqHistHorizon === 5 ? 5 : 3);
+      state.latestFreqHist = res;
+      renderHistoricalFrequencyResult(res);
+    }
   }
 
   async function fetchOkxTicker(instId) {
@@ -2474,6 +2611,17 @@
       state.instId.endsWith("-SWAP") && fr
         ? `• Funding v2 : ${(Number(fr.fundingRate) * 100 >= 0 ? "+" : "") + fmtNum(Number(fr.fundingRate) * 100, 4)} % / 8 h · Moy. 7 j : ${state.fundingAvg7Pct !== null ? ((state.fundingAvg7Pct >= 0 ? "+" : "") + fmtNum(state.fundingAvg7Pct, 4) + " %") : "—"}`
         : "• Funding v2 : Réservé aux contrats Perp (SWAP)",
+      (() => {
+        const fh = state.latestFreqHist;
+        if (!fh) return "• Fréquence historique constatée : chargement…";
+        if (fh.status === "unsupported_tf") return `• Fréquence historique constatée (${fh.tf}) : disponible sur 15m, 1H, 4H et 1D.`;
+        if (fh.status === "insufficient_sample") return `• Fréquence historique constatée (${fh.tf}, H=${fh.horizon}, ${fh.regime ? fh.regime.label : "—"}) : Échantillon insuffisant (N=${fh.n}) — ${fh.disclaimer}`;
+        if (fh.status === "ok" && fh.sufficient) {
+          const eqTxt = fh.equalCount > 0 ? ` · égales ${fmtNum(fh.equalPct, 1)} %` : "";
+          return `• Fréquence historique constatée (${fh.tf}, H=${fh.horizon}, ${fh.regime.label}) : N=${fh.n} · +hautes ${fmtNum(fh.upPct, 1)} % [IC95 ${fmtNum(fh.wilsonLowPct, 1)}–${fmtNum(fh.wilsonHighPct, 1)} %] · +basses ${fmtNum(fh.downPct, 1)} %${eqTxt} · médiane ${fmtSignedPctNeutral(fh.medianPct)} (Q25–Q75 : ${fmtSignedPctNeutral(fh.q25Pct)} à ${fmtSignedPctNeutral(fh.q75Pct)}) — ${fh.disclaimer}`;
+        }
+        return `• Fréquence historique constatée (${fh.tf}) : non déterminée — ${fh.disclaimer}`;
+      })(),
       "",
       "6. FLUX & POSITIONNEMENT MACRO (0 €)",
       ...macroItems.map(m => EMO[m.dot] + " " + m.text),
@@ -2637,7 +2785,7 @@
       const k = localStorage.key(i);
       if (k && k.startsWith("prism_")) data[k] = localStorage.getItem(k);
     }
-    const payload = { app: "PRISM Terminal", version: "0.5.2", exportedAt: new Date().toISOString(), data };
+    const payload = { app: "PRISM Terminal", version: "0.5.5", exportedAt: new Date().toISOString(), data };
     const d = new Date();
     const ymd = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     downloadBlob("prism-terminal-backup-" + ymd + ".json", JSON.stringify(payload, null, 2), "application/json");
@@ -3048,6 +3196,7 @@
       updateMTFUI(state.mtf);
       renderCorrelationMatrix();
       generateCopilotAnalysis();
+      refreshHistoricalFrequency(instId, tf, mainC);
       connectWS();
     } catch (err) {
       setWsBadge("error", "Erreur OKX");
@@ -3085,6 +3234,17 @@
     });
     document.getElementById("toggleFund05")?.addEventListener("change", () => {
       renderFundingHistogram();
+    });
+    document.querySelectorAll("#freqHorizonPills .pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const h = Number(btn.dataset.h) === 5 ? 5 : 3;
+        if (state.freqHistHorizon === h) return;
+        state.freqHistHorizon = h;
+        document.querySelectorAll("#freqHorizonPills .pill").forEach(p => {
+          p.classList.toggle("active", Number(p.dataset.h) === h);
+        });
+        refreshHistoricalFrequency(state.instId, state.tf, state.candles);
+      });
     });
     const toggleMap = { toggleBB: "bb", toggleEMA: "ema", toggleSR: "sr", toggleSessions: "sessions" };
     Object.entries(toggleMap).forEach(([elId, key]) => {

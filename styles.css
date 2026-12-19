@@ -1657,3 +1657,79 @@ html, body {
   color: var(--text-muted);
   background: var(--bg-input);
 }
+
+/* =========================================================================
+   v0.5.5 : FRÉQUENCE HISTORIQUE CONSTATÉE (palette strictement neutre)
+   ========================================================================= */
+.freq-hist-card {
+  border-color: var(--border);
+}
+.freq-h-pills {
+  background: var(--bg-input);
+  border-color: var(--border);
+}
+.freq-h-pills .pill {
+  font-size: 11px;
+  padding: 2px 7px;
+  color: var(--text-muted);
+  background: transparent;
+  border-color: transparent;
+}
+.freq-h-pills .pill.active {
+  background: var(--border);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.freq-hist-regime {
+  font-size: 11.5px;
+  font-family: var(--mono);
+  color: var(--text-muted);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  margin-bottom: 8px;
+}
+.freq-hist-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.freq-hist-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 3px 0;
+  border-bottom: 1px solid var(--border);
+}
+.freq-hist-row:last-child {
+  border-bottom: none;
+}
+.freq-hist-row strong {
+  color: var(--text);
+  font-family: var(--mono);
+  font-weight: 600;
+  text-align: right;
+}
+.freq-ci {
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 400;
+}
+.freq-hist-empty {
+  font-size: 12px;
+  color: var(--text-muted);
+  background: var(--bg-input);
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  padding: 10px 10px;
+  text-align: center;
+}
+.freq-hist-disclaimer {
+  margin-top: 8px;
+  color: var(--text-muted);
+}
