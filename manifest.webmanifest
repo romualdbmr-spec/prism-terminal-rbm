@@ -1,0 +1,26 @@
+{
+  "name": "PRISM Terminal",
+  "short_name": "PRISM",
+  "description": "Terminal graphique crypto temps réel OKX — Indicateurs PRISM, MTF, Funding, Garde-fou et Replay",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0B111A",
+  "theme_color": "#0B111A",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

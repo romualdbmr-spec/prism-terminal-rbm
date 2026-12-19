@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="44%" r="60%">
+      <stop offset="0%" stop-color="#172840"/>
+      <stop offset="55%" stop-color="#0D1624"/>
+      <stop offset="100%" stop-color="#080D16"/>
+    </radialGradient>
+    <linearGradient id="prismLeft" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#9CD1FF"/>
+      <stop offset="45%" stop-color="#4A9BFF"/>
+      <stop offset="100%" stop-color="#1B4F9C"/>
+    </linearGradient>
+    <linearGradient id="prismRight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2B67BA"/>
+      <stop offset="100%" stop-color="#102546"/>
+    </linearGradient>
+    <linearGradient id="prismBase" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1C4888"/>
+      <stop offset="50%" stop-color="#3F8CFF"/>
+      <stop offset="100%" stop-color="#17386A"/>
+    </linearGradient>
+    <linearGradient id="beamIn" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#E6F2FF" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+    </linearGradient>
+    <linearGradient id="beamCyan" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#6FE7FF" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="beamBlue" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#82B1FF" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="beamAmber" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#FFB454" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="softGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Deep dark rounded-ready canvas -->
+  <rect width="512" height="512" fill="url(#bgGlow)"/>
+
+  <!-- Subtle outer geometric frame -->
+  <rect x="28" y="28" width="456" height="456" rx="88" fill="none" stroke="#233D67" stroke-opacity="0.45" stroke-width="2.5"/>
+
+  <!-- Incoming light ray -->
+  <polygon points="48,266 196,232 200,242 48,280" fill="url(#beamIn)"/>
+
+  <!-- Dispersed spectrum rays -->
+  <polygon points="308,224 464,174 464,192 313,234" fill="url(#beamCyan)"/>
+  <polygon points="313,234 464,218 464,238 318,246" fill="url(#beamBlue)"/>
+  <polygon points="318,246 464,264 464,284 323,258" fill="url(#beamAmber)"/>
+
+  <!-- Prism shadow/glow -->
+  <polygon points="256,96 392,356 120,356" fill="#3B82F6" fill-opacity="0.14" filter="url(#softGlow)"/>
+
+  <!-- Left facet -->
+  <polygon points="256,104 256,288 128,354" fill="url(#prismLeft)" fill-opacity="0.92"/>
+  <!-- Right facet -->
+  <polygon points="256,104 384,354 256,288" fill="url(#prismRight)" fill-opacity="0.95"/>
+  <!-- Bottom facet -->
+  <polygon points="128,354 256,288 384,354" fill="url(#prismBase)" fill-opacity="0.96"/>
+
+  <!-- Crisp prism edges -->
+  <polygon points="256,104 384,354 128,354" fill="none" stroke="#A5D8FF" stroke-width="4" stroke-linejoin="round" stroke-opacity="0.88"/>
+  <line x1="256" y1="104" x2="256" y2="288" stroke="#CFE8FF" stroke-width="2.5" stroke-opacity="0.75"/>
+  <line x1="256" y1="288" x2="128" y2="354" stroke="#90C2FF" stroke-width="2" stroke-opacity="0.55"/>
+  <line x1="256" y1="288" x2="384" y2="354" stroke="#90C2FF" stroke-width="2" stroke-opacity="0.55"/>
+
+  <!-- Apex specular highlight -->
+  <circle cx="256" cy="104" r="5" fill="#FFFFFF" filter="url(#softGlow)"/>
+
+  <!-- Clean geometric wordmark subtle bar -->
+  <text x="256" y="424" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif" font-size="38" font-weight="700" letter-spacing="14" fill="#E6EDF5">PRISM</text>
+</svg>

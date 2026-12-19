@@ -1,0 +1,34 @@
+{
+  "generatedAt": "2026-12-19T10:30:00+01:00",
+  "cot": {
+    "reportDate": "2026-12-16",
+    "prevReportDate": "2026-12-14",
+    "market": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "amLong": 4550,
+    "amShort": 1613,
+    "amNet": 2937,
+    "prevAmNet": 2224,
+    "chgNet": 713,
+    "chgLong": 607,
+    "chgShort": -106,
+    "openInterest": 20669,
+    "source": "CFTC TFF (CME Bitcoin Futures)"
+  },
+  "stablecoins": {
+    "date": "2026-12-19",
+    "prev7Date": "2026-12-12",
+    "totalUsd": 278761792631,
+    "prev7Usd": 280854384782,
+    "diff7dUsd": -2092592151,
+    "pct7d": -0.75,
+    "source": "DefiLlama Stablecoins"
+  },
+  "etf": {
+    "date": "2026-12-18",
+    "dailyNetFlowM": 12.6,
+    "fiveDayNetFlowM": -902.4,
+    "fiveDayRange": "14–18/12/2026",
+    "cumulTotalM": 49138,
+    "source": "Farside Investors (ETF BTC Spot US)"
+  }
+}

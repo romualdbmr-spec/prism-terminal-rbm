@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>PRISM Terminal · v0.5.1 (OKX)</title>
+  <meta name="description" content="Terminal graphique crypto temps réel OKX — Indicateurs PRISM, ÉTAT N55, MTF, Funding, Garde-fou et Replay.">
+  <meta name="theme-color" content="#0B111A">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="PRISM">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+  <link rel="icon" type="image/svg+xml" href="logo-prism.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css?v=0.5.1">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- TOP BAR -->
+    <header class="topbar">
+      <div class="brand-group">
+        <img src="logo-prism.svg" alt="Logo PRISM" class="brand-logo" width="32" height="32">
+        <div class="brand-text">
+          <span class="brand-title">PRISM Terminal</span>
+          <span class="brand-sub">v0.5.1 · Lecture seule OKX</span>
+        </div>
+      </div>
+
+      <div class="controls-group">
+        <div class="pill-group" id="assetPills" role="group" aria-label="Actifs rapides">
+          <button class="pill active" data-inst="BTC-USDT-SWAP">BTC</button>
+          <button class="pill" data-inst="ENA-USDT-SWAP">ENA</button>
+          <button class="pill" data-inst="XRP-USDT-SWAP">XRP</button>
+          <span id="favPills" class="fav-pills"></span>
+        </div>
+        <form id="customAssetForm" class="custom-asset-form" autocomplete="off">
+          <input id="customAssetInput" type="text" placeholder="ex. SOL" aria-label="Autre paire USDT-SWAP" maxlength="16">
+          <button type="submit" class="btn-mini" title="Charger cette paire OKX">OK</button>
+          <button type="button" id="favStarBtn" class="btn-mini fav-star" title="Épingler / retirer la paire affichée des favoris">☆</button>
+        </form>
+
+        <div class="divider-v"></div>
+
+        <div class="pill-group" id="tfPills" role="group" aria-label="Unités de temps">
+          <button class="pill" data-tf="1m">1m</button>
+          <button class="pill" data-tf="5m">5m</button>
+          <button class="pill active" data-tf="15m">15m</button>
+          <button class="pill" data-tf="1H">1H</button>
+          <button class="pill" data-tf="4H">4H</button>
+          <button class="pill" data-tf="1D">1D</button>
+        </div>
+      </div>
+
+      <div class="status-group">
+        <div class="ticker-readout" id="tickerReadout">
+          <span class="ticker-price" id="livePrice">—</span>
+          <span class="ticker-chg" id="liveChg">—</span>
+        </div>
+        <span class="badge session-badge" id="sessionBadge" title="Filtre horaire v4.3 (heure de Paris)">Session : —</span>
+        <span class="badge ws-badge" id="wsBadge"><span class="dot"></span><span id="wsText">Connexion…</span></span>
+        <button id="replayToggleBtn" class="btn-action" title="Activer le mode Replay / Backtest visuel">▶ Replay</button>
+        <button id="themeToggleBtn" class="btn-icon" title="Basculer thème sombre / clair" aria-label="Changer de thème">☀️</button>
+      </div>
+    </header>
+
+    <!-- REPLAY BAR (Hidden unless Replay mode active) -->
+    <section id="replayBar" class="replay-bar hidden" aria-label="Contrôles Replay">
+      <div class="replay-left">
+        <span class="badge replay-pill">MODE REPLAY</span>
+        <span id="replayInfo" class="replay-info">Bougie 0 / 0 · —</span>
+      </div>
+      <div class="replay-center">
+        <input id="replaySlider" type="range" min="60" max="299" value="180" aria-label="Position Replay">
+      </div>
+      <div class="replay-right">
+        <button id="replayStepBtn" class="btn-mini">+1 bougie</button>
+        <button id="replayPlayBtn" class="btn-mini primary">▶ Play</button>
+        <select id="replaySpeed" class="select-mini" aria-label="Vitesse Replay">
+          <option value="900">1x</option>
+          <option value="450">2x</option>
+          <option value="180">5x</option>
+        </select>
+        <button id="replayExitBtn" class="btn-mini danger">Quitter</button>
+      </div>
+    </section>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="workspace">
+      <!-- CHART COLUMN -->
+      <section class="chart-column">
+        <div class="chart-toolbar">
+          <div class="layer-toggles" id="layerToggles">
+            <label class="toggle-chip"><input type="checkbox" id="toggleBB" checked> <span>BB (20,2)</span></label>
+            <label class="toggle-chip"><input type="checkbox" id="toggleEMA" checked> <span>EMA 20/50/200</span></label>
+            <label class="toggle-chip"><input type="checkbox" id="toggleSR" checked> <span>Pivots S/R</span></label>
+            <label class="toggle-chip"><input type="checkbox" id="toggleSessions" checked> <span>Sessions</span></label>
+          </div>
+          <div class="chart-meta">
+            <span id="ohlcHover" class="ohlc-hover">O — · H — · B — · C —</span>
+            <span id="parisClock" class="paris-clock">— Paris</span>
+          </div>
+        </div>
+
+        <!-- BARRE D'OUTILS TRACÉ & POSITION -->
+        <div class="draw-toolbar" id="drawToolbar" aria-label="Outils de tracé manuel">
+          <div class="draw-tools-left">
+            <span class="draw-label">Tracé :</span>
+            <button type="button" id="drawHlineBtn" class="btn-tool" title="Poser une ligne horizontale (1 clic/tap sur le graphique)">― Ligne H</button>
+            <button type="button" id="drawTrendBtn" class="btn-tool" title="Poser une droite de tendance (2 clics/taps sur le graphique)">╱ Droite</button>
+            <button type="button" id="drawUndoBtn" class="btn-tool" title="Annuler le dernier tracé">↶ Annuler</button>
+            <button type="button" id="drawClearBtn" class="btn-tool danger-subtle" title="Effacer tous les tracés de cet actif">✕ Effacer</button>
+            <span id="drawStatus" class="draw-status">0 tracé</span>
+          </div>
+          <div class="draw-tools-right">
+            <button type="button" id="recenterBtn" class="btn-tool" title="Revenir sur la dernière bougie et réinitialiser l'échelle">⇥ Recentrer</button>
+            <button type="button" id="fullscreenBtn" class="btn-tool" title="Masquer / afficher le panneau de droite">⛶ Plein écran</button>
+            <button type="button" id="jumpPosBtn" class="btn-tool pos-shortcut" title="Afficher ou modifier ma position sur le graphique">📍 Position</button>
+          </div>
+        </div>
+
+        <div class="charts-stack">
+          <div id="mainChartWrap" class="main-chart-wrap">
+            <div id="mainChart" class="chart-canvas"></div>
+          </div>
+          <div class="rsi-header">
+            <span class="rsi-title">RSI (14) Couleurs · v4.2</span>
+            <span id="rsiReadout" class="rsi-val">—</span>
+            <button type="button" id="divToggleBtn" class="div-chip active" title="Divergences régulières Bull / Bear">Div</button><button type="button" id="divHiddenBtn" class="div-chip" title="Divergences cachées H Bull / H Bear">Cachées</button><span id="divLastBadge" class="div-last">Dernière div : —</span><span class="rsi-legend">Zones 70 / 50 / 30 · Orange ≥70 ou ≤30</span>
+          </div>
+          <div id="rsiChartWrap" class="rsi-chart-wrap">
+            <div id="rsiChart" class="chart-canvas"></div>
+          </div>
+        </div>
+
+        <!-- MACRO / ANNONCES 24H BANNER -->
+        <div class="macro-strip" id="macroStrip">
+          <div class="macro-strip-left">
+            <span class="macro-label">Annonces éco 24 h :</span>
+            <span id="macroSummary" class="macro-summary">Aucune annonce enregistrée (vérifier calendrier officiel)</span>
+          </div>
+          <div class="macro-strip-right">
+            <a href="https://www.forexfactory.com/calendar" target="_blank" rel="noopener noreferrer" class="link-mini">ForexFactory ↗</a>
+            <a href="https://fr.investing.com/economic-calendar/" target="_blank" rel="noopener noreferrer" class="link-mini">Investing ↗</a>
+            <button id="openMacroTabBtn" class="btn-mini">+ Ajouter</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- SIDEBAR PANELS -->
+      <aside class="sidebar">
+        <nav class="side-tabs" role="tablist">
+          <button class="side-tab active" data-tab="prism" role="tab" aria-selected="true">PRISM &amp; MTF</button>
+          <button class="side-tab" data-tab="copilot" role="tab" aria-selected="false">Copilote</button>
+          <button class="side-tab" data-tab="guard" role="tab" aria-selected="false">Garde-fou</button>
+          <button class="side-tab" data-tab="journal" role="tab" aria-selected="false">Journal <span id="journalCountBadge" class="count-pill">0</span></button>
+        </nav>
+
+        <!-- TAB 1: PRISM / N55 / MTF / FUNDING -->
+        <div class="tab-pane active" id="tab-prism" role="tabpanel">
+          <!-- RADAR OBJECTIF DE CONDITIONS PRISM -->
+          <div class="card radar-card" id="radarCard">
+            <div class="card-head">
+              <h2>Radar conditions PRISM</h2>
+              <div class="radar-scores">
+                <span id="radarBullScore" class="status-tag bull">H 0/5</span>
+                <span id="radarBearScore" class="status-tag bear">B 0/5</span>
+              </div>
+            </div>
+            <div class="radar-list" id="radarList">
+              <div class="radar-row" data-crit="mtf">
+                <span class="radar-dots"><span class="rdot" id="rdBullMtf" title="Haussier"></span><span class="rdot" id="rdBearMtf" title="Baissier"></span></span>
+                <span class="radar-name">Alignement MTF (15m/1H/4H)</span>
+                <strong class="radar-val" id="rvMtf">—</strong>
+              </div>
+              <div class="radar-row" data-crit="n55">
+                <span class="radar-dots"><span class="rdot" id="rdBullN55" title="Haussier"></span><span class="rdot" id="rdBearN55" title="Baissier"></span></span>
+                <span class="radar-name">État N55 4H (ATR ≤50%)</span>
+                <strong class="radar-val" id="rvN55">—</strong>
+              </div>
+              <div class="radar-row" data-crit="ret">
+                <span class="radar-dots"><span class="rdot" id="rdBullRet" title="Haussier"></span><span class="rdot" id="rdBearRet" title="Baissier"></span></span>
+                <span class="radar-name">Retournement MTF v3</span>
+                <strong class="radar-val" id="rvRet">—</strong>
+              </div>
+              <div class="radar-row" data-crit="funding">
+                <span class="radar-dots"><span class="rdot" id="rdBullFund" title="Haussier"></span><span class="rdot" id="rdBearFund" title="Baissier"></span></span>
+                <span class="radar-name">Funding normal (&lt;0,05%)</span>
+                <strong class="radar-val" id="rvFund">—</strong>
+              </div>
+              <div class="radar-row" data-crit="session">
+                <span class="radar-dots"><span class="rdot" id="rdBullSess" title="Haussier"></span><span class="rdot" id="rdBearSess" title="Baissier"></span></span>
+                <span class="radar-name">Session active (EU / US)</span>
+                <strong class="radar-val" id="rvSess">—</strong>
+              </div>
+            </div>
+            <p class="card-note">Lecture objective uniquement · aucun conseil d'achat ou de vente. Puces : gauche = Haussier, droite = Baissier.</p>
+          </div>
+          <!-- ÉTAT N55 4H -->
+          <div class="card">
+            <div class="card-head">
+              <h2>ÉTAT N55 · 4H (v1.4d)</h2>
+              <span id="n55PosBadge" class="status-tag neutral">—</span>
+            </div>
+            <div class="kv-grid">
+              <div class="kv"><span>Position simulée</span><strong id="n55Pos">—</strong></div>
+              <div class="kv"><span>Cassure clôture</span><strong id="n55Break">—</strong></div>
+              <div class="kv"><span>Référence / Stop</span><strong id="n55RefStop">—</strong></div>
+              <div class="kv"><span>Rang ATR strict</span><strong id="n55AtrRank">—</strong></div>
+              <div class="kv"><span>Canal 55 (H / B)</span><strong id="n55Chan55">—</strong></div>
+              <div class="kv"><span>Sortie 27 (L / C)</span><strong id="n55Chan27">—</strong></div>
+            </div>
+            <p class="card-note">Affichage seul · pas un signal · pas un ordre. Simulation N55 4H (N=55/27, ATR 14, centile ≤50%, stop 2×ATR). Le journal de démo fait foi.</p>
+          </div>
+
+          <!-- SYNTHÈSE MTF & RETOURNEMENT MTF -->
+          <div class="card">
+            <div class="card-head">
+              <h2>Synthèse &amp; Retournement MTF</h2>
+              <span id="mtfGlobalBadge" class="status-tag neutral">—</span>
+            </div>
+            <div class="table-wrap">
+              <table class="mini-table">
+                <thead>
+                  <tr>
+                    <th>UT</th>
+                    <th>Tendance</th>
+                    <th>RSI</th>
+                    <th>Retournement v3</th>
+                  </tr>
+                </thead>
+                <tbody id="mtfTableBody">
+                  <tr><td>15m</td><td>—</td><td>—</td><td>—</td></tr>
+                  <tr><td>1H</td><td>—</td><td>—</td><td>—</td></tr>
+                  <tr><td>4H</td><td>—</td><td>—</td><td>—</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="kv-row-inline" id="mtfLevelsRow">
+              <span>Confirmation : <strong id="retConf">—</strong></span>
+              <span>Invalidation : <strong id="retInv">—</strong></span>
+            </div>
+          </div>
+
+          <!-- FUNDING RATE v2 -->
+          <div class="card">
+            <div class="card-head">
+              <h2>Funding Rate (v2 · 8 h)</h2>
+              <span id="fundingAlertBadge" class="status-tag neutral">—</span>
+            </div>
+            <div class="funding-main">
+              <div class="funding-value" id="fundingVal">—</div>
+              <div class="funding-meta">
+                <div>Prochain règlement : <strong id="fundingNext">—</strong></div>
+                <div>Repères : ±0,01 % normal · ±0,05 % extrême</div>
+              </div>
+            </div>
+            <div class="funding-bar-track">
+              <div class="funding-bar-center"></div>
+              <div id="fundingBarFill" class="funding-bar-fill"></div>
+            </div>
+          </div>
+
+          <!-- FILTRE HORAIRE v4.3 -->
+          <div class="card">
+            <div class="card-head">
+              <h2>Filtre horaire · Sessions (v4.3)</h2>
+              <span id="sessionDetailBadge" class="status-tag neutral">—</span>
+            </div>
+            <div class="sessions-list">
+              <div class="session-item" data-sess="1"><span>Ouverture US (NY 09h30–11h30)</span><span class="sess-time">15h30–17h30 Paris</span></div>
+              <div class="session-item" data-sess="2"><span>Après-midi US (NY 11h30–16h00)</span><span class="sess-time">17h30–22h00 Paris</span></div>
+              <div class="session-item" data-sess="3"><span>Europe (7j/7)</span><span class="sess-time">09h00–15h30 Paris</span></div>
+              <div class="session-item" data-sess="4"><span>Asie (7j/7)</span><span class="sess-time">01h00–09h00 Paris</span></div>
+              <div class="session-item" data-sess="5"><span>Nuit (7j/7)</span><span class="sess-time">22h00–01h00 Paris</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB COPILOTE PRISM (SYNTHÈSE OBJECTIVE 1 CLIC, 0 €) -->
+        <div class="tab-pane" id="tab-copilot" role="tabpanel">
+          <div class="card copilot-card" id="copilotCard">
+            <div class="card-head">
+              <h2>Copilote PRISM · Synthèse</h2>
+              <span id="copilotTime" class="status-tag neutral">—</span>
+            </div>
+            <div class="copilot-actions">
+              <button type="button" id="copilotRunBtn" class="btn-mini primary">⚡ Analyser maintenant</button>
+              <button type="button" id="copilotCopyBtn" class="btn-mini">📋 Copier</button>
+            </div>
+            <div id="copilotOutput" class="copilot-output">
+              <p class="empty-msg">Clique sur « Analyser maintenant » pour générer la synthèse objective de l'actif affiché.</p>
+            </div>
+            <p class="cop-legend">🟢 Aligné / RAS · 🟠 Attention / filtre · 🔴 Baissier / alerte · ⚪ Neutre</p>
+            <p class="card-note">Synthèse objective à 0 € · aucun conseil d'achat ni de vente.</p>
+          </div>
+        </div>
+
+        <!-- TAB 2: GARDE-FOU (CHECKLIST + RISQUE + CORRÉLATION + ANNONCES) -->
+        <div class="tab-pane" id="tab-guard" role="tabpanel">
+          <!-- MA POSITION SUR LE GRAPHIQUE (LECTURE SEULE) -->
+          <div class="card" id="positionCard">
+            <div class="card-head">
+              <h2>Ma position sur le graphique</h2>
+              <span id="posChartBadge" class="status-tag neutral">Aucune</span>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="posSide">Sens</label>
+                <select id="posSide">
+                  <option value="LONG">Long</option>
+                  <option value="SHORT">Short</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="posEntry">Entrée <button type="button" id="posFillLiveBtn" class="inline-link">Live</button></label>
+                <input id="posEntry" type="number" step="any" placeholder="Prix d'entrée">
+              </div>
+              <div class="field">
+                <label for="posStop">Stop Loss</label>
+                <input id="posStop" type="number" step="any" placeholder="Prix Stop">
+              </div>
+              <div class="field">
+                <label for="posTp">Take Profit</label>
+                <input id="posTp" type="number" step="any" placeholder="Prix TP">
+              </div>
+              <div class="field">
+                <label for="posMargin">Taille/Marge (€ opt.)</label>
+                <input id="posMargin" type="number" min="0" step="any" placeholder="Optionnel">
+              </div>
+              <div class="field pos-btn-field">
+                <label>&nbsp;</label>
+                <div class="btn-row">
+                  <button type="button" id="posApplyBtn" class="btn-mini primary">Afficher</button>
+                  <button type="button" id="posClearBtn" class="btn-mini danger">Effacer</button>
+                </div>
+              </div>
+            </div>
+            <div class="kv-grid pos-live-grid" id="posLiveMetrics">
+              <div class="kv"><span>Écart vs Entrée</span><strong id="posLiveDelta">—</strong></div>
+              <div class="kv"><span>R/R cible (actuel)</span><strong id="posLiveRR">—</strong></div>
+            </div>
+            <p class="card-note">100 % lecture seule · sauvegardée par actif localement (aucun ordre envoyé).</p>
+          </div>
+          <!-- CHECKLIST PRISM -->
+          <div class="card">
+            <div class="card-head">
+              <h2>Checklist PRISM avant trade</h2>
+              <span id="checklistScore" class="status-tag neutral">0 / 6</span>
+            </div>
+            <div class="checklist-items" id="checklistContainer">
+              <label class="check-row"><input type="checkbox" data-chk="mtf"><span>Alignement MTF (15m / 1H / 4H) vérifié</span></label>
+              <label class="check-row"><input type="checkbox" data-chk="session"><span>Session horaire active et cohérente</span></label>
+              <label class="check-row"><input type="checkbox" data-chk="funding"><span>Funding Rate non extrême (&lt; ±0,05 % / 8 h)</span></label>
+              <label class="check-row"><input type="checkbox" data-chk="limits"><span>Aucun seuil R1/R2/R3/R5 atteint (−3% j, 3 pertes j, −6% sem, −15% cycle)</span></label>
+              <label class="check-row"><input type="checkbox" data-chk="risk"><span>Risque au stop ≤ 100 € et R/R ≥ 1,5</span></label>
+              <label class="check-row"><input type="checkbox" data-chk="macro"><span>Aucune annonce majeure non anticipée dans les 24 h</span></label>
+            </div>
+            <div class="card-actions-right">
+              <button id="resetChecklistBtn" class="btn-mini">Réinitialiser</button>
+            </div>
+          </div>
+
+          <!-- CALCULATEUR DE RISQUE -->
+          <div class="card">
+            <div class="card-head">
+              <h2>Calculateur de risque (Plafond 100 €)</h2>
+              <span id="riskAlertBadge" class="status-tag neutral">—</span>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="calcSide">Sens</label>
+                <select id="calcSide">
+                  <option value="LONG">Long</option>
+                  <option value="SHORT">Short</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="calcMargin">Marge (€)</label>
+                <input id="calcMargin" type="number" min="1" step="10" value="300">
+              </div>
+              <div class="field">
+                <label for="calcLev">Levier (×)</label>
+                <input id="calcLev" type="number" min="1" max="50" step="1" value="5">
+              </div>
+              <div class="field">
+                <label for="calcEntry">Entrée <button type="button" id="fillLiveEntryBtn" class="inline-link">Live</button></label>
+                <input id="calcEntry" type="number" step="any" placeholder="Prix">
+              </div>
+              <div class="field">
+                <label for="calcStop">Stop Loss</label>
+                <input id="calcStop" type="number" step="any" placeholder="Stop">
+              </div>
+              <div class="field">
+                <label for="calcTp">Take Profit</label>
+                <input id="calcTp" type="number" step="any" placeholder="TP">
+              </div>
+            </div>
+            <div class="risk-results" id="riskResults">
+              <div class="kv"><span>Risque au stop</span><strong id="resRiskEur">—</strong></div>
+              <div class="kv"><span>Distance stop</span><strong id="resStopPct">—</strong></div>
+              <div class="kv"><span>Taille notionnelle</span><strong id="resNotional">—</strong></div>
+              <div class="kv"><span>Ratio Gain / Risque</span><strong id="resRR">—</strong></div>
+              <div class="kv"><span>Frais A/R est. (0,12%)</span><strong id="resFees">—</strong></div>
+              <div class="kv"><span>Plafond 100 €</span><strong id="resCapStatus">—</strong></div>
+            </div>
+          </div>
+
+          <!-- CORRÉLATION EN DIRECT -->
+          <div class="card">
+            <div class="card-head">
+              <h2>Corrélation 1H OKX (Pearson)</h2>
+              <span id="corrWarnBadge" class="status-tag ok">RAS</span>
+            </div>
+            <div class="open-pos-row">
+              <span class="small-muted">Positions ouvertes :</span>
+              <label class="pos-chip"><input type="checkbox" class="open-pos-chk" value="BTC-USDT-SWAP"> BTC</label>
+              <label class="pos-chip"><input type="checkbox" class="open-pos-chk" value="ENA-USDT-SWAP"> ENA</label>
+              <label class="pos-chip"><input type="checkbox" class="open-pos-chk" value="XRP-USDT-SWAP"> XRP</label>
+            </div>
+            <div id="corrAlertBox" class="alert-banner hidden"></div>
+            <div class="table-wrap">
+              <table class="mini-table corr-table" id="corrTable">
+                <thead>
+                  <tr><th>1H (120b)</th><th>BTC</th><th>ENA</th><th>XRP</th></tr>
+                </thead>
+                <tbody id="corrTableBody">
+                  <tr><td colspan="4">Calcul en cours…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- ANNONCES ÉCO 24H ÉDITABLES -->
+          <div class="card">
+            <div class="card-head">
+              <h2>Rappels annonces éco (Paris)</h2>
+            </div>
+            <form id="macroForm" class="macro-form">
+              <select id="macroType" aria-label="Type d'annonce">
+                <option value="CPI US">CPI US</option>
+                <option value="Décision Fed / FOMC">Fed / FOMC</option>
+                <option value="NFP Emploi US">NFP US</option>
+                <option value="BCE / Inflation UE">BCE / UE</option>
+                <option value="Autre annonce">Autre</option>
+              </select>
+              <input id="macroDatetime" type="datetime-local" required aria-label="Date et heure Paris">
+              <button type="submit" class="btn-mini primary">Ajouter</button>
+            </form>
+            <ul id="macroList" class="macro-list"></ul>
+            <p class="card-note">Aucune date n'est inventée automatiquement : saisis ici les annonces vérifiées sur le calendrier officiel.</p>
+          </div>
+        </div>
+
+        <!-- TAB 3: JOURNAL EN 1 CLIC -->
+        <div class="tab-pane" id="tab-journal" role="tabpanel">
+          <div class="card">
+            <div class="card-head">
+              <h2>Enregistrer dans le journal</h2>
+              <span class="small-muted">Contexte auto-capturé</span>
+            </div>
+            <form id="journalForm" class="journal-form">
+              <div class="form-row-2">
+                <select id="jAction">
+                  <option value="Entrée">Entrée</option>
+                  <option value="Sortie">Sortie</option>
+                  <option value="Observation">Observation</option>
+                </select>
+                <select id="jSide">
+                  <option value="LONG">Long</option>
+                  <option value="SHORT">Short</option>
+                  <option value="NEUTRE">Neutre</option>
+                </select>
+              </div>
+              <textarea id="jReason" rows="3" placeholder="Raison écrite obligatoire (setup, invalidation, état psychologique…)" required></textarea>
+              <button type="submit" class="btn-primary-full">Enregistrer dans le journal</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Historique local</h2>
+              <div class="btn-row">
+                <button id="exportCsvBtn" class="btn-mini">CSV</button>
+                <button id="exportJsonBtn" class="btn-mini">JSON</button>
+              </div>
+            </div>
+            <div id="journalList" class="journal-list">
+              <p class="empty-msg">Aucune entrée enregistrée pour le moment.</p>
+            </div>
+          </div>
+
+          <div class="card" id="backupCard">
+            <div class="card-head">
+              <h2>Sauvegarde locale</h2>
+              <span id="backupStatus" class="status-tag neutral">—</span>
+            </div>
+            <div class="btn-row backup-row">
+              <button type="button" id="backupExportBtn" class="btn-mini primary">Sauvegarder (.json)</button>
+              <button type="button" id="backupImportBtn" class="btn-mini">Importer (.json)</button>
+              <input type="file" id="backupFileInput" accept=".json,application/json" hidden>
+            </div>
+            <p class="card-note">Tracés, positions, journal, favoris, annonces éco et préférences, dans un seul fichier gardé sur ton appareil.</p>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="vendor/lightweight-charts.standalone.production.js"></script>
+  <script src="app.js?v=0.5.1"></script>
+</body>
+</html>
