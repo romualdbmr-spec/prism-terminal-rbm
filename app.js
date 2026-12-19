@@ -129,7 +129,12 @@
     if (px >= 1000) return 1;
     if (px >= 10) return 2;
     if (px >= 1) return 4;
-    return 4;
+    const a = Math.abs(px);
+    if (a >= 0.1) return 4;
+    if (a >= 0.01) return 5;
+    if (a >= 0.0001) return 6;
+    if (a >= 0.000001) return 8;
+    return 10;
   }
 
   function fmtPx(px) {
@@ -3440,10 +3445,46 @@
     return String(instId || "").split("-")[0].toUpperCase();
   }
 
+  function isFuturesInst(id) {
+    return /_UM_|-\d{6}$/.test(String(id || "")) && !String(id).endsWith("-SWAP");
+  }
+
+  function futuresTvLabel(instId) {
+    const wl = v052.watchlists;
+    if (wl) for (const l of wl.lists) {
+      const lab = l.tvLabels && l.tvLabels[instId];
+      if (lab) return String(lab).split(":").pop();
+    }
+    return instId;
+  }
+
+  async function fetchOkxFuturesTickers() {
+    const res = await fetch(OKX_REST + "/market/tickers?instType=FUTURES");
+    const json = await res.json();
+    if (json.code !== "0" || !Array.isArray(json.data)) return;
+    for (const t of json.data) {
+      const last = Number(t.last);
+      if (!Number.isFinite(last) || last <= 0) continue;
+      const open24h = Number(t.open24h), high24h = Number(t.high24h), low24h = Number(t.low24h);
+      const distHighPct = high24h > 0 ? ((last - high24h) / high24h) * 100 : null;
+      const distLowPct = low24h > 0 ? ((last - low24h) / low24h) * 100 : null;
+      v052.tickerMap.set(t.instId, {
+        instId: t.instId, base: String(t.instId).split("-")[0], quote: "USD", market: "FUTURES",
+        last, open24h, high24h, low24h,
+        chg24h: open24h > 0 ? ((last - open24h) / open24h) * 100 : 0,
+        volUsd: (Number(t.volCcy24h) || 0) * last,
+        distHighPct, distLowPct,
+        distHB: (distHighPct !== null && distLowPct !== null) ? Math.min(Math.abs(distHighPct), Math.abs(distLowPct)) : null
+      });
+    }
+    v052.futuresTickersAt = Date.now();
+  }
+
   function normalizeTvSymbol(raw, defaultMarket) {
     let s = String(raw || "").trim().toUpperCase();
     if (!s) return null;
     if (s.includes(":")) s = s.split(":").pop();
+    if (isFuturesInst(s)) return s;
     if (s.includes("-USDT-SWAP") || s.includes("-USDC-SWAP") || s.includes("-USDT") || s.includes("-USDC")) {
       return s;
     }
@@ -3485,7 +3526,7 @@
       ]
     };
     try {
-      const res = await fetch("watchlists_tv.json?v=0.5.2", { cache: "no-store" });
+      const res = await fetch("watchlists_tv.json?v=0.5.3", { cache: "no-store" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
       if (data && Array.isArray(data.lists) && data.lists.length) {
@@ -3669,7 +3710,10 @@
     };
 
     try {
-      if (instIds.some(id => !id.endsWith("-SWAP")) && !(v052.tickers && v052.tickers.SPOT && v052.tickers.SPOT.length)) {
+      if (instIds.some(isFuturesInst) && (!v052.futuresTickersAt || (Date.now() - v052.futuresTickersAt) > 25000)) {
+        try { await fetchOkxFuturesTickers(); renderWatchlistRows(); } catch (_) {}
+      }
+      if (instIds.some(id => !id.endsWith("-SWAP") && !isFuturesInst(id)) && !(v052.tickers && v052.tickers.SPOT && v052.tickers.SPOT.length)) {
         try { await fetchOkxAllTickers("SPOT"); renderWatchlistRows(); } catch (_) {}
       }
       await runPool(needFund, async (id) => {
@@ -3852,8 +3896,9 @@
 
     let rows = symbols.map(instId => {
       const tk = v052.tickerMap.get(instId);
-      const isSpot = !instId.endsWith("-SWAP");
-      const mkt = isSpot ? "SPOT" : "SWAP";
+      const isFut = isFuturesInst(instId);
+      const isSpot = !instId.endsWith("-SWAP") && !isFut;
+      const mkt = isFut ? "FUTURES" : (isSpot ? "SPOT" : "SWAP");
       const base = baseFromInst(instId);
       const chg24h = tk ? tk.chg24h : null;
       const btcChg = v052.btcChg24h[mkt];
@@ -3930,11 +3975,11 @@
 
       const symSpan = document.createElement("span");
       symSpan.className = "wl-sym";
-      symSpan.textContent = r.base;
+      symSpan.textContent = r.mkt === "FUTURES" ? futuresTvLabel(r.instId) : r.base;
 
       const mktSpan = document.createElement("span");
       mktSpan.className = "wl-mkt";
-      mktSpan.textContent = r.mkt === "SWAP" ? "Perp" : "Spot";
+      mktSpan.textContent = r.mkt === "SWAP" ? "Perp" : (r.mkt === "FUTURES" ? "Fut" : "Spot");
 
       const tgtBtn = document.createElement("button");
       tgtBtn.type = "button";

@@ -1,118 +1,110 @@
 {
-  "source": "TradingView",
-  "updatedAt": "2026-12-19",
-  "defaultListId": "prism-okx",
-  "lists": [
-    {
-      "id": "prism-okx",
-      "name": "PRISM OKX",
-      "market": "SWAP",
-      "symbols": [
-        "BTC-USDT-SWAP",
-        "ETH-USDT-SWAP",
-        "SOL-USDT-SWAP",
-        "XRP-USDT-SWAP",
-        "ENA-USDT-SWAP",
-        "BNB-USDT-SWAP",
-        "DOGE-USDT-SWAP",
-        "ADA-USDT-SWAP",
-        "LINK-USDT-SWAP",
-        "AVAX-USDT-SWAP",
-        "SUI-USDT-SWAP",
-        "PEPE-USDT-SWAP"
-      ],
-      "tvLabels": {
-        "BTC-USDT-SWAP": "OKX:BTCUSDT.P",
-        "ETH-USDT-SWAP": "OKX:ETHUSDT.P",
-        "SOL-USDT-SWAP": "OKX:SOLUSDT.P",
-        "XRP-USDT-SWAP": "OKX:XRPUSDT.P",
-        "ENA-USDT-SWAP": "OKX:ENAUSDT.P",
-        "BNB-USDT-SWAP": "OKX:BNBUSDT.P",
-        "DOGE-USDT-SWAP": "OKX:DOGEUSDT.P",
-        "ADA-USDT-SWAP": "OKX:ADAUSDT.P",
-        "LINK-USDT-SWAP": "OKX:LINKUSDT.P",
-        "AVAX-USDT-SWAP": "OKX:AVAXUSDT.P",
-        "SUI-USDT-SWAP": "OKX:SUIUSDT.P",
-        "PEPE-USDT-SWAP": "OKX:PEPEUSDT.P"
-      },
-      "okxFuturesNonAffiches": [
-        {
-          "tv": "OKX:XRPUSD.UMJ2031",
-          "okxInstId": "XRP-USD_UM_XPERP-310404",
-          "instType": "FUTURES"
-        },
-        {
-          "tv": "OKX:ENAUSD.UMM2031",
-          "okxInstId": "ENA-USD_UM_XPERP-310613",
-          "instType": "FUTURES"
-        }
-      ]
-    },
-    {
-      "id": "hold",
-      "name": "Hold",
-      "market": "SPOT",
-      "symbols": [
-        "BTC-USDT",
-        "ETH-USDT",
-        "SOL-USDT",
-        "XRP-USDT",
-        "BNB-USDT",
-        "LINK-USDT",
-        "AVAX-USDT",
-        "ADA-USDT",
-        "SUI-USDT",
-        "LTC-USDT"
-      ],
-      "tvLabels": {
-        "BTC-USDT": "BTCUSDT",
-        "ETH-USDT": "ETHUSDT",
-        "SOL-USDT": "SOLUSDT",
-        "XRP-USDT": "XRPUSDT",
-        "BNB-USDT": "BNBUSDT",
-        "LINK-USDT": "LINKUSDT",
-        "AVAX-USDT": "AVAXUSDT",
-        "ADA-USDT": "ADAUSDT",
-        "SUI-USDT": "SUIUSDT",
-        "LTC-USDT": "LTCUSDT"
-      }
-    },
-    {
-      "id": "paris",
-      "name": "Paris",
-      "market": "SPOT",
-      "symbols": [
-        "BONK-USDT",
-        "PENGU-USDT",
-        "WIF-USDT",
-        "FLOKI-USDT",
-        "AIXBT-USDT"
-      ],
-      "tvLabels": {
-        "BONK-USDT": "BONKUSDT",
-        "PENGU-USDT": "PENGUUSDT",
-        "WIF-USDT": "WIFUSDT",
-        "FLOKI-USDT": "FLOKIUSDT",
-        "AIXBT-USDT": "AIXBTUSDT"
-      }
-    },
-    {
-      "id": "liste-hold-1",
-      "name": "Liste hold 1",
-      "market": "SWAP",
-      "symbols": [
-        "BTC-USDT-SWAP"
-      ],
-      "tvLabels": {
-        "BTC-USDT-SWAP": "OKX:BTCUSDT.P"
-      }
-    },
-    {
-      "id": "liste-violette",
-      "name": "Liste violette",
-      "market": "SPOT",
-      "symbols": [],
-      "tvLabels": {}
-    }
-  ]
+ "source": "TradingView",
+ "updatedAt": "2026-12-19",
+ "defaultListId": "prism-okx",
+ "lists": [
+  {
+   "id": "prism-okx",
+   "name": "PRISM OKX",
+   "market": "SWAP",
+   "symbols": [
+    "BTC-USDT-SWAP",
+    "ETH-USDT-SWAP",
+    "SOL-USDT-SWAP",
+    "XRP-USDT-SWAP",
+    "ENA-USDT-SWAP",
+    "BNB-USDT-SWAP",
+    "DOGE-USDT-SWAP",
+    "ADA-USDT-SWAP",
+    "LINK-USDT-SWAP",
+    "AVAX-USDT-SWAP",
+    "SUI-USDT-SWAP",
+    "PEPE-USDT-SWAP",
+    "XRP-USD_UM_XPERP-310404",
+    "ENA-USD_UM_XPERP-310613"
+   ],
+   "tvLabels": {
+    "BTC-USDT-SWAP": "OKX:BTCUSDT.P",
+    "ETH-USDT-SWAP": "OKX:ETHUSDT.P",
+    "SOL-USDT-SWAP": "OKX:SOLUSDT.P",
+    "XRP-USDT-SWAP": "OKX:XRPUSDT.P",
+    "ENA-USDT-SWAP": "OKX:ENAUSDT.P",
+    "BNB-USDT-SWAP": "OKX:BNBUSDT.P",
+    "DOGE-USDT-SWAP": "OKX:DOGEUSDT.P",
+    "ADA-USDT-SWAP": "OKX:ADAUSDT.P",
+    "LINK-USDT-SWAP": "OKX:LINKUSDT.P",
+    "AVAX-USDT-SWAP": "OKX:AVAXUSDT.P",
+    "SUI-USDT-SWAP": "OKX:SUIUSDT.P",
+    "PEPE-USDT-SWAP": "OKX:PEPEUSDT.P",
+    "XRP-USD_UM_XPERP-310404": "OKX:XRPUSD.UMJ2031",
+    "ENA-USD_UM_XPERP-310613": "OKX:ENAUSD.UMM2031"
+   }
+  },
+  {
+   "id": "hold",
+   "name": "Hold",
+   "market": "SPOT",
+   "symbols": [
+    "BTC-USDT",
+    "ETH-USDT",
+    "SOL-USDT",
+    "XRP-USDT",
+    "BNB-USDT",
+    "LINK-USDT",
+    "AVAX-USDT",
+    "ADA-USDT",
+    "SUI-USDT",
+    "LTC-USDT"
+   ],
+   "tvLabels": {
+    "BTC-USDT": "BTCUSDT",
+    "ETH-USDT": "ETHUSDT",
+    "SOL-USDT": "SOLUSDT",
+    "XRP-USDT": "XRPUSDT",
+    "BNB-USDT": "BNBUSDT",
+    "LINK-USDT": "LINKUSDT",
+    "AVAX-USDT": "AVAXUSDT",
+    "ADA-USDT": "ADAUSDT",
+    "SUI-USDT": "SUIUSDT",
+    "LTC-USDT": "LTCUSDT"
+   }
+  },
+  {
+   "id": "paris",
+   "name": "Paris",
+   "market": "SPOT",
+   "symbols": [
+    "BONK-USDT",
+    "PENGU-USDT",
+    "WIF-USDT",
+    "FLOKI-USDT",
+    "AIXBT-USDT"
+   ],
+   "tvLabels": {
+    "BONK-USDT": "BONKUSDT",
+    "PENGU-USDT": "PENGUUSDT",
+    "WIF-USDT": "WIFUSDT",
+    "FLOKI-USDT": "FLOKIUSDT",
+    "AIXBT-USDT": "AIXBTUSDT"
+   }
+  },
+  {
+   "id": "liste-hold-1",
+   "name": "Liste hold 1",
+   "market": "SWAP",
+   "symbols": [
+    "BTC-USDT-SWAP"
+   ],
+   "tvLabels": {
+    "BTC-USDT-SWAP": "OKX:BTCUSDT.P"
+   }
+  },
+  {
+   "id": "liste-violette",
+   "name": "Liste violette",
+   "market": "SPOT",
+   "symbols": [],
+   "tvLabels": {}
+  }
+ ]
 }
