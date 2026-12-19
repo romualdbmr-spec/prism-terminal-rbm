@@ -5927,10 +5927,12 @@
     const lastPx = state.ticker ? Number(state.ticker.last) : (state.candles.length ? state.candles[state.candles.length - 1].close : NaN);
 
     // Funding info already fetched in state.funding
-    if (state.funding && Number.isFinite(state.funding.rate)) {
-      const pct = state.funding.rate * 100;
+    const fRate = state.funding ? Number(state.funding.fundingRate ?? state.funding.rate) : NaN;
+    const fNext = state.funding ? Number(state.funding.nextFundingTime ?? state.funding.nextTime) : NaN;
+    if (Number.isFinite(fRate)) {
+      const pct = fRate * 100;
       setT("derivFundingNow", (pct >= 0 ? "+" : "") + fmtNum(pct, 4) + " %");
-      setT("derivFundingNext", state.funding.nextTime ? (window.PrismLotB ? window.PrismLotB.formatParisTimeHM(state.funding.nextTime) : "—") : "—");
+      setT("derivFundingNext", Number.isFinite(fNext) && fNext > 0 ? (window.PrismLotB ? window.PrismLotB.formatParisTimeHM(fNext) : "—") : "—");
     } else {
       setT("derivFundingNow", isSwap ? "n.d." : "Spot (sans funding)");
       setT("derivFundingNext", "—");
@@ -6037,7 +6039,7 @@
       }
     }
     saveJournal(list);
-    switchTab("journal");
+    document.querySelector('.side-tab[data-tab="journal"]')?.click();
     showPosImportToast("Capture enregistrée dans le journal local");
   }
 
