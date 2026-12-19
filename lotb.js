@@ -915,21 +915,59 @@
   // ==========================================================================
   // 7. GARDE-FOU RISQUE AU STOP (PLAFOND 100 €)
   // ==========================================================================
-  function computePositionRisk(pos, ceilingEur) {
-    const cap = isNum(ceilingEur) && ceilingEur > 0 ? ceilingEur : 100;
-    if (!pos || !isNum(pos.entry) || pos.entry <= 0) {
-      return { valid: false, riskUsdc: null, pctOfCeiling: null, overCeiling: false, rr: null, stopDistPct: null, ceilingEur: cap };
+  function computePositionRisk(pos, ceilingEur, capitalEur) {
+    let baseCap = 100;
+    let capEur = null;
+    if (ceilingEur && typeof ceilingEur === "object") {
+      if (isNum(ceilingEur.ceilingEur) && Number(ceilingEur.ceilingEur) > 0) baseCap = Number(ceilingEur.ceilingEur);
+      if (isNum(ceilingEur.capitalEur) && Number(ceilingEur.capitalEur) > 0) capEur = Number(ceilingEur.capitalEur);
+    } else {
+      if (isNum(ceilingEur) && Number(ceilingEur) > 0) baseCap = Number(ceilingEur);
+      if (isNum(capitalEur) && Number(capitalEur) > 0) capEur = Number(capitalEur);
+    }
+    if (capEur === null && pos && isNum(pos.capitalEur) && Number(pos.capitalEur) > 0) {
+      capEur = Number(pos.capitalEur);
+    }
+    const cap = capEur !== null ? Number(Math.min(capEur * 0.01, baseCap).toFixed(2)) : baseCap;
+
+    if (!pos || !isNum(pos.entry) || Number(pos.entry) <= 0) {
+      return {
+        valid: false,
+        riskUsdc: null,
+        pctOfCeiling: null,
+        overCeiling: false,
+        rr: null,
+        stopDistPct: null,
+        ceilingEur: cap,
+        baseCeilingEur: baseCap,
+        capitalEur: capEur,
+        leverage: 1,
+        notionalUsdc: null,
+        effectiveLeverage: null,
+        leverageAlert: false,
+        leverageWarning: null
+      };
     }
     const entry = Number(pos.entry);
-    const stop = isNum(pos.stop) && pos.stop > 0 ? Number(pos.stop) : null;
-    const tp = isNum(pos.tp) && pos.tp > 0 ? Number(pos.tp) : null;
-    const margin = isNum(pos.margin) && pos.margin > 0 ? Number(pos.margin) : null;
-    const leverage = isNum(pos.leverage) && pos.leverage > 0 ? Number(pos.leverage) : 1;
+    const stop = isNum(pos.stop) && Number(pos.stop) > 0 ? Number(pos.stop) : null;
+    const tp = isNum(pos.tp) && Number(pos.tp) > 0 ? Number(pos.tp) : null;
+    const margin = isNum(pos.margin) && Number(pos.margin) > 0 ? Number(pos.margin) : null;
+    const leverage = isNum(pos.leverage) && Number(pos.leverage) > 0 ? Number(pos.leverage) : 1;
 
     const stopDist = stop !== null ? Math.abs(entry - stop) : null;
     const stopDistPct = stopDist !== null ? (stopDist / entry) * 100 : null;
     const tpDist = tp !== null ? Math.abs(tp - entry) : null;
     const rr = (stopDist !== null && stopDist > 0 && tpDist !== null && tpDist > 0) ? tpDist / stopDist : null;
+
+    const notionalUsdc = margin !== null ? margin * leverage : null;
+    const effectiveLeverage = (capEur !== null && notionalUsdc !== null)
+      ? Number((notionalUsdc / capEur).toFixed(4))
+      : leverage;
+    const leverageAlert = leverage > 1 || (effectiveLeverage !== null && effectiveLeverage > 1);
+    const maxLevSeen = Math.max(leverage, effectiveLeverage || leverage);
+    const leverageWarning = leverageAlert
+      ? "Levier effectif > 1× (" + Number(maxLevSeen.toFixed(2)) + "×) — veto Victor au-dessus de 1×"
+      : null;
 
     let riskUsdc = null;
     let pctOfCeiling = null;
@@ -947,7 +985,14 @@
       overCeiling,
       rr,
       stopDistPct,
-      ceilingEur: cap
+      ceilingEur: cap,
+      baseCeilingEur: baseCap,
+      capitalEur: capEur,
+      leverage,
+      notionalUsdc,
+      effectiveLeverage,
+      leverageAlert,
+      leverageWarning
     };
   }
 

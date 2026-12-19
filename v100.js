@@ -1,4 +1,4 @@
-/* PRISM Terminal v1.0.0 — Performance Pro, Import CSV OKX, Flux d'ordres avancé (CVD / OI / Liquidations) & Backtest rapide causal
+/* PRISM Terminal v1.0.1 — Performance Pro, Import CSV OKX, Flux d'ordres avancé (CVD / OI / Liquidations) & Backtest rapide causal (garde-fous PRISM)
  * 100 % factuel et pédagogique : aucun signal d'achat/vente ni conseil en investissement.
  * Universel : navigateur (window.PrismV100) et Node (module.exports) pour tests unitaires.
  */
@@ -12,7 +12,13 @@
   "use strict";
 
   const DISCLAIMER_FR = "Constats factuels et outil pédagogique — aucun conseil en investissement.";
-  const BACKTEST_DISCLAIMER_FR = "Simulation pédagogique sur l'historique OKX récent (jusqu'à 300 bougies) — les performances passées ne préjugent pas des résultats futurs. Le backtest multi-années viendra avec le Mac Studio.";
+  const BACKTEST_FEE_BASE_PCT = 0.16;
+  const BACKTEST_FEE_STRESS_PCT = 0.24;
+  const BACKTEST_MIN_TRADES = 30;
+  const BACKTEST_MAX_RISK_CAP_EUR = 100;
+  const BACKTEST_FUNDING_NOTE_FR = "Funding perpétuel (8 h) non modélisé dans ce simulateur rapide.";
+  const BACKTEST_PRISM_NON_VALIDATION_FR = "Simulateur pédagogique uniquement — ne vaut pas validation PRISM (critères C1–C6, DSR/PBO et funding perpétuel 8 h non modélisés).";
+  const BACKTEST_DISCLAIMER_FR = "Simulation pédagogique sur bougies fermées OKX (jusqu'à 300 bougies) — ne vaut pas validation PRISM (critères C1–C6, pas de DSR/PBO, funding perpétuel 8 h non modélisé). Les performances passées ne préjugent pas des résultats futurs. Le backtest multi-années viendra avec le Mac Studio.";
 
   const BANNED_SIGNAL_WORDS = [
     /\bacheter\b/i,
@@ -821,43 +827,190 @@
     return out;
   }
 
+  function summarizeBacktestTrades(trades, feeKey, pnlKey, rKey, sampleSufficient) {
+    let wins = 0;
+    let losses = 0;
+    let grossProfit = 0;
+    let grossLoss = 0;
+    let netPnl = 0;
+    let rSum = 0;
+    let eq = 0;
+    let peak = 0;
+    let maxDd = 0;
+    const equityCurve = [{ idx: 0, equity: 0 }];
+
+    for (let i = 0; i < trades.length; i++) {
+      const p = trades[i][pnlKey];
+      netPnl += p;
+      rSum += trades[i][rKey];
+      if (p > 0) {
+        wins++;
+        grossProfit += p;
+      } else if (p < 0) {
+        losses++;
+        grossLoss += Math.abs(p);
+      }
+      eq += p;
+      if (eq > peak) peak = eq;
+      const dd = Math.max(0, peak - eq);
+      if (dd > maxDd) maxDd = dd;
+      equityCurve.push({ idx: i + 1, equity: Number(eq.toFixed(2)) });
+    }
+
+    const tradesCount = trades.length;
+    if (!sampleSufficient) {
+      return {
+        tradesCount,
+        wins,
+        losses,
+        winRatePct: null,
+        profitFactor: null,
+        profitFactorLabel: "Bloqué (N < " + BACKTEST_MIN_TRADES + ")",
+        maxDrawdownEur: null,
+        netPnlEur: null,
+        expectancyR: null,
+        equityCurve: [{ idx: 0, equity: 0 }]
+      };
+    }
+
+    const winRatePct = tradesCount > 0 ? Number(((wins / tradesCount) * 100).toFixed(1)) : 0;
+    let profitFactor = null;
+    let profitFactorLabel = "—";
+    if (grossLoss > 0) {
+      profitFactor = Number((grossProfit / grossLoss).toFixed(2));
+      profitFactorLabel = profitFactor.toFixed(2);
+    } else if (grossProfit > 0) {
+      profitFactor = null;
+      profitFactorLabel = "∞ (0 perte)";
+    } else if (tradesCount > 0) {
+      profitFactor = 0;
+      profitFactorLabel = "0,00";
+    }
+
+    return {
+      tradesCount,
+      wins,
+      losses,
+      winRatePct,
+      profitFactor,
+      profitFactorLabel,
+      maxDrawdownEur: Number(maxDd.toFixed(2)),
+      netPnlEur: Number(netPnl.toFixed(2)),
+      expectancyR: tradesCount > 0 ? Number((rSum / tradesCount).toFixed(2)) : 0,
+      equityCurve
+    };
+  }
+
   function runFastBacktest(rawCandles, config) {
     const cfg = config || {};
     const rule = String(cfg.rule || "ema_cross");
     const direction = String(cfg.direction || "BOTH").toUpperCase();
     const stopPct = Math.max(0.2, Math.min(25, safeNum(cfg.stopPct, 2.0) || 2.0));
     const tpPct = Math.max(0.2, Math.min(50, safeNum(cfg.tpPct, 4.0) || 4.0));
-    const riskEur = Math.max(1, Math.min(10000, safeNum(cfg.riskEur, 50) || 50));
-    const feePct = Math.max(0, Math.min(2, safeNum(cfg.feePct, 0.10) ?? 0.10));
+    const capitalEur = Math.max(100, Math.min(10000000, safeNum(cfg.capitalEur, 3000) || 3000));
+    const defaultRisk = Math.min(Number((capitalEur * 0.01).toFixed(2)), BACKTEST_MAX_RISK_CAP_EUR);
+    const requestedRiskEur = Math.max(1, Math.min(10000, safeNum(cfg.riskEur, defaultRisk) || defaultRisk));
+    const feePct = Math.max(0, Math.min(2, safeNum(cfg.feePct, BACKTEST_FEE_BASE_PCT) ?? BACKTEST_FEE_BASE_PCT));
+    const stressFeePct = Math.max(BACKTEST_FEE_STRESS_PCT, Math.min(2, safeNum(cfg.stressFeePct, BACKTEST_FEE_STRESS_PCT) ?? BACKTEST_FEE_STRESS_PCT));
 
-    const candles = (Array.isArray(rawCandles) ? rawCandles : [])
-      .filter((c) => c && Number.isFinite(Number(c.open)) && Number.isFinite(Number(c.high)) && Number.isFinite(Number(c.low)) && Number.isFinite(Number(c.close)))
-      .map((c) => ({
+    // Garde-fous PRISM : risque <= min(1 % capital, 100 €) et levier effectif <= 1x (notionnel <= capital)
+    const maxRiskAllowedEur = Number(Math.min(capitalEur * 0.01, BACKTEST_MAX_RISK_CAP_EUR).toFixed(2));
+    const riskCapped = requestedRiskEur > maxRiskAllowedEur;
+    const effectiveRiskEur = Math.min(requestedRiskEur, maxRiskAllowedEur);
+    const rawNotionalEur = effectiveRiskEur / (stopPct / 100);
+    const leverageCapped = rawNotionalEur > capitalEur;
+    const notionalEur = Number(Math.min(rawNotionalEur, capitalEur).toFixed(2));
+    const effectiveLeverage = Number((notionalEur / capitalEur).toFixed(4));
+    const effectiveStopRiskEur = Number((notionalEur * (stopPct / 100)).toFixed(2));
+    const rDenomEur = effectiveStopRiskEur > 0 ? effectiveStopRiskEur : effectiveRiskEur;
+
+    const guardrailWarnings = [];
+    if (riskCapped) {
+      guardrailWarnings.push(
+        "Risque demandé (" + requestedRiskEur + " €) plafonné à " + maxRiskAllowedEur + " € (min(1 % de " + capitalEur + " €, 100 €))."
+      );
+    }
+    if (leverageCapped) {
+      guardrailWarnings.push(
+        "Notionnel plafonné au capital déclaré (" + capitalEur + " €) pour respecter un levier effectif ≤ 1× (risque réel au stop : " + effectiveStopRiskEur + " €)."
+      );
+    }
+
+    // Filtre strict des bougies non fermées (confirm === "1" lorsque confirm est présent)
+    let filteredUnclosedCount = 0;
+    const rawArr = Array.isArray(rawCandles) ? rawCandles : [];
+    const validClosed = [];
+    for (let i = 0; i < rawArr.length; i++) {
+      const c = rawArr[i];
+      if (!c) continue;
+      if (c.confirm !== undefined && c.confirm !== null && c.confirm !== "") {
+        if (String(c.confirm) !== "1") {
+          filteredUnclosedCount++;
+          continue;
+        }
+      }
+      const o = Number(c.open);
+      const h = Number(c.high);
+      const l = Number(c.low);
+      const cl = Number(c.close);
+      if (!Number.isFinite(o) || !Number.isFinite(h) || !Number.isFinite(l) || !Number.isFinite(cl)) continue;
+      validClosed.push({
         time: Number(c.time) || 0,
-        open: Number(c.open),
-        high: Number(c.high),
-        low: Number(c.low),
-        close: Number(c.close)
-      }))
+        open: o,
+        high: h,
+        low: l,
+        close: cl
+      });
+    }
+
+    const candles = validClosed
       .sort((a, b) => a.time - b.time)
       .slice(-300);
 
     if (candles.length < 30) {
       return {
         valid: false,
-        error: "Historique insuffisant (minimum 30 bougies OKX).",
+        error: "Historique insuffisant (minimum 30 bougies fermées OKX).",
         candlesUsed: candles.length,
+        filteredUnclosedCount,
         tradesCount: 0,
         wins: 0,
         losses: 0,
-        winRatePct: 0,
+        sampleSufficient: false,
+        minTradesRequired: BACKTEST_MIN_TRADES,
+        sampleWarning: "Échantillon insuffisant : 0 < " + BACKTEST_MIN_TRADES + " trades.",
+        winRatePct: null,
         profitFactor: null,
         profitFactorLabel: "—",
-        maxDrawdownEur: 0,
-        netPnlEur: 0,
-        expectancyR: 0,
+        maxDrawdownEur: null,
+        netPnlEur: null,
+        expectancyR: null,
+        feePct,
+        stressFeePct,
+        stress: {
+          feePct: stressFeePct,
+          winRatePct: null,
+          profitFactor: null,
+          profitFactorLabel: "—",
+          maxDrawdownEur: null,
+          netPnlEur: null,
+          expectancyR: null
+        },
+        fundingModeled: false,
+        fundingNote: BACKTEST_FUNDING_NOTE_FR,
+        capitalEur,
+        requestedRiskEur,
+        maxRiskAllowedEur,
+        effectiveRiskEur,
+        effectiveStopRiskEur,
+        notionalEur,
+        effectiveLeverage,
+        riskCapped,
+        leverageCapped,
+        guardrailWarnings,
         equityCurve: [{ idx: 0, equity: 0 }],
         trades: [],
+        prismValidationDisclaimer: BACKTEST_PRISM_NON_VALIDATION_FR,
         disclaimer: BACKTEST_DISCLAIMER_FR
       };
     }
@@ -877,38 +1030,82 @@
     for (let i = startIdx; i < candles.length; i++) {
       const bar = candles[i];
 
-      // 1. Evaluate open position strictly on bars AFTER entryIdx (causal)
+      // 1. Evaluate open position strictly on bars AFTER entryIdx (causal + gap handling at bar.open)
       if (openPos && i > openPos.entryIdx) {
         const isLong = openPos.side === "LONG";
-        const slHit = isLong ? (bar.low <= openPos.sl) : (bar.high >= openPos.sl);
-        const tpHit = isLong ? (bar.high >= openPos.tp) : (bar.low <= openPos.tp);
+        let slHit = false;
+        let tpHit = false;
+        let exitPx = null;
+        let gapExit = false;
+
+        if (isLong) {
+          if (bar.open <= openPos.sl) {
+            // Gap défavorable à l'ouverture au-delà du SL : sortie exécutée à bar.open
+            slHit = true;
+            exitPx = bar.open;
+            gapExit = true;
+          } else if (bar.open >= openPos.tp) {
+            // Gap favorable au-delà du TP : plafonné à openPos.tp (sans biais optimiste)
+            tpHit = true;
+            exitPx = openPos.tp;
+            gapExit = true;
+          } else {
+            slHit = bar.low <= openPos.sl;
+            tpHit = bar.high >= openPos.tp;
+            if (slHit) exitPx = openPos.sl;
+            else if (tpHit) exitPx = openPos.tp;
+          }
+        } else {
+          if (bar.open >= openPos.sl) {
+            // Gap défavorable à l'ouverture au-delà du SL (short) : sortie exécutée à bar.open
+            slHit = true;
+            exitPx = bar.open;
+            gapExit = true;
+          } else if (bar.open <= openPos.tp) {
+            // Gap favorable au-delà du TP (short) : plafonné à openPos.tp (sans biais optimiste)
+            tpHit = true;
+            exitPx = openPos.tp;
+            gapExit = true;
+          } else {
+            slHit = bar.high >= openPos.sl;
+            tpHit = bar.low <= openPos.tp;
+            if (slHit) exitPx = openPos.sl;
+            else if (tpHit) exitPx = openPos.tp;
+          }
+        }
 
         if (slHit || tpHit) {
-          // Conservative rule: if both SL and TP touched in same candle, assume SL hit first
-          const exitPx = slHit ? openPos.sl : openPos.tp;
           const reason = slHit ? "STOP" : "OBJECTIF";
           const rawRet = isLong ? (exitPx - openPos.entry) / openPos.entry : (openPos.entry - exitPx) / openPos.entry;
           const grossEur = openPos.notionalEur * rawRet;
-          const feeEur = openPos.notionalEur * (feePct / 100);
-          const netEur = grossEur - feeEur;
+          const feeBaseEur = openPos.notionalEur * (feePct / 100);
+          const feeStressEur = openPos.notionalEur * (stressFeePct / 100);
+          const netBaseEur = grossEur - feeBaseEur;
+          const netStressEur = grossEur - feeStressEur;
           trades.push({
             side: openPos.side,
+            signalIdx: openPos.signalIdx,
             entryIdx: openPos.entryIdx,
             exitIdx: i,
             entryTime: openPos.entryTime,
             exitTime: bar.time,
             entry: openPos.entry,
             exit: exitPx,
+            gapExit,
             reason,
-            pnlEur: Number(netEur.toFixed(2)),
-            rMultiple: Number((netEur / riskEur).toFixed(2))
+            feeBaseEur: Number(feeBaseEur.toFixed(2)),
+            feeStressEur: Number(feeStressEur.toFixed(2)),
+            pnlEur: Number(netBaseEur.toFixed(2)),
+            pnlStressEur: Number(netStressEur.toFixed(2)),
+            rMultiple: Number((netBaseEur / rDenomEur).toFixed(2)),
+            rMultipleStress: Number((netStressEur / rDenomEur).toFixed(2))
           });
           openPos = null;
         }
       }
 
-      // 2. If flat and not on very last bar, check strictly causal trigger using only bars <= i
-      if (!openPos && i < candles.length - 1) {
+      // 2. If flat and at least 2 bars remain (entry on i+1 open, exit evaluated from i+2), check causal trigger on bars <= i
+      if (!openPos && i < candles.length - 2) {
         let triggerSide = null;
 
         if (rule === "ema_cross") {
@@ -934,13 +1131,15 @@
         }
 
         if (triggerSide) {
-          const entryPx = bar.close;
+          // Exécution réaliste à l'ouverture de la bougie suivante : candles[i + 1].open
+          const nextBar = candles[i + 1];
+          const entryPx = nextBar.open;
           const isLong = triggerSide === "LONG";
-          const notionalEur = riskEur / (stopPct / 100);
           openPos = {
             side: triggerSide,
-            entryIdx: i,
-            entryTime: bar.time,
+            signalIdx: i,
+            entryIdx: i + 1,
+            entryTime: nextBar.time,
             entry: entryPx,
             sl: isLong ? entryPx * (1 - stopPct / 100) : entryPx * (1 + stopPct / 100),
             tp: isLong ? entryPx * (1 + tpPct / 100) : entryPx * (1 - tpPct / 100),
@@ -956,81 +1155,84 @@
       const isLong = openPos.side === "LONG";
       const rawRet = isLong ? (lastBar.close - openPos.entry) / openPos.entry : (openPos.entry - lastBar.close) / openPos.entry;
       const grossEur = openPos.notionalEur * rawRet;
-      const feeEur = openPos.notionalEur * (feePct / 100);
-      const netEur = grossEur - feeEur;
+      const feeBaseEur = openPos.notionalEur * (feePct / 100);
+      const feeStressEur = openPos.notionalEur * (stressFeePct / 100);
+      const netBaseEur = grossEur - feeBaseEur;
+      const netStressEur = grossEur - feeStressEur;
       trades.push({
         side: openPos.side,
+        signalIdx: openPos.signalIdx,
         entryIdx: openPos.entryIdx,
         exitIdx: candles.length - 1,
         entryTime: openPos.entryTime,
         exitTime: lastBar.time,
         entry: openPos.entry,
         exit: lastBar.close,
+        gapExit: false,
         reason: "FIN_HISTORIQUE",
-        pnlEur: Number(netEur.toFixed(2)),
-        rMultiple: Number((netEur / riskEur).toFixed(2))
+        feeBaseEur: Number(feeBaseEur.toFixed(2)),
+        feeStressEur: Number(feeStressEur.toFixed(2)),
+        pnlEur: Number(netBaseEur.toFixed(2)),
+        pnlStressEur: Number(netStressEur.toFixed(2)),
+        rMultiple: Number((netBaseEur / rDenomEur).toFixed(2)),
+        rMultipleStress: Number((netStressEur / rDenomEur).toFixed(2))
       });
     }
 
-    let wins = 0;
-    let losses = 0;
-    let grossProfit = 0;
-    let grossLoss = 0;
-    let netPnl = 0;
-    let rSum = 0;
-    let eq = 0;
-    let peak = 0;
-    let maxDd = 0;
-    const equityCurve = [{ idx: 0, equity: 0 }];
-
-    for (let i = 0; i < trades.length; i++) {
-      const p = trades[i].pnlEur;
-      netPnl += p;
-      rSum += trades[i].rMultiple;
-      if (p > 0) {
-        wins++;
-        grossProfit += p;
-      } else if (p < 0) {
-        losses++;
-        grossLoss += Math.abs(p);
-      }
-      eq += p;
-      if (eq > peak) peak = eq;
-      const dd = Math.max(0, peak - eq);
-      if (dd > maxDd) maxDd = dd;
-      equityCurve.push({ idx: i + 1, equity: Number(eq.toFixed(2)) });
-    }
-
     const tradesCount = trades.length;
-    const winRatePct = tradesCount > 0 ? Number(((wins / tradesCount) * 100).toFixed(1)) : 0;
-    let profitFactor = null;
-    let profitFactorLabel = "—";
-    if (grossLoss > 0) {
-      profitFactor = Number((grossProfit / grossLoss).toFixed(2));
-      profitFactorLabel = profitFactor.toFixed(2);
-    } else if (grossProfit > 0) {
-      profitFactor = null;
-      profitFactorLabel = "∞ (0 perte)";
-    } else if (tradesCount > 0) {
-      profitFactor = 0;
-      profitFactorLabel = "0,00";
-    }
+    const sampleSufficient = tradesCount >= BACKTEST_MIN_TRADES;
+    const sampleWarning = sampleSufficient
+      ? null
+      : "Échantillon insuffisant : " + tradesCount + " < " + BACKTEST_MIN_TRADES + " trades (métriques de performance masquées pour éviter tout biais statistique).";
+
+    const baseStats = summarizeBacktestTrades(trades, "feeBaseEur", "pnlEur", "rMultiple", sampleSufficient);
+    const stressStats = summarizeBacktestTrades(trades, "feeStressEur", "pnlStressEur", "rMultipleStress", sampleSufficient);
 
     return {
       valid: true,
       error: null,
       candlesUsed: candles.length,
+      filteredUnclosedCount,
       tradesCount,
-      wins,
-      losses,
-      winRatePct,
-      profitFactor,
-      profitFactorLabel,
-      maxDrawdownEur: Number(maxDd.toFixed(2)),
-      netPnlEur: Number(netPnl.toFixed(2)),
-      expectancyR: tradesCount > 0 ? Number((rSum / tradesCount).toFixed(2)) : 0,
-      equityCurve,
+      wins: baseStats.wins,
+      losses: baseStats.losses,
+      sampleSufficient,
+      minTradesRequired: BACKTEST_MIN_TRADES,
+      sampleWarning,
+      winRatePct: baseStats.winRatePct,
+      profitFactor: baseStats.profitFactor,
+      profitFactorLabel: baseStats.profitFactorLabel,
+      maxDrawdownEur: baseStats.maxDrawdownEur,
+      netPnlEur: baseStats.netPnlEur,
+      expectancyR: baseStats.expectancyR,
+      feePct,
+      stressFeePct,
+      stress: {
+        feePct: stressFeePct,
+        wins: stressStats.wins,
+        losses: stressStats.losses,
+        winRatePct: stressStats.winRatePct,
+        profitFactor: stressStats.profitFactor,
+        profitFactorLabel: stressStats.profitFactorLabel,
+        maxDrawdownEur: stressStats.maxDrawdownEur,
+        netPnlEur: stressStats.netPnlEur,
+        expectancyR: stressStats.expectancyR
+      },
+      fundingModeled: false,
+      fundingNote: BACKTEST_FUNDING_NOTE_FR,
+      capitalEur,
+      requestedRiskEur,
+      maxRiskAllowedEur,
+      effectiveRiskEur,
+      effectiveStopRiskEur,
+      notionalEur,
+      effectiveLeverage,
+      riskCapped,
+      leverageCapped,
+      guardrailWarnings,
+      equityCurve: baseStats.equityCurve,
       trades,
+      prismValidationDisclaimer: BACKTEST_PRISM_NON_VALIDATION_FR,
       disclaimer: BACKTEST_DISCLAIMER_FR
     };
   }
@@ -1093,6 +1295,11 @@
   return {
     DISCLAIMER_FR,
     BACKTEST_DISCLAIMER_FR,
+    BACKTEST_FEE_BASE_PCT,
+    BACKTEST_FEE_STRESS_PCT,
+    BACKTEST_MIN_TRADES,
+    BACKTEST_FUNDING_NOTE_FR,
+    BACKTEST_PRISM_NON_VALIDATION_FR,
     containsBannedSignalWords,
     formatParisDateTime,
     formatCompactUsd,

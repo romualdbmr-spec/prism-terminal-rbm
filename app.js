@@ -606,7 +606,8 @@
       high: Number(row[2]),
       low: Number(row[3]),
       close: Number(row[4]),
-      volume: Number(row[5])
+      volume: Number(row[5]),
+      confirm: row[8] !== undefined ? String(row[8]) : undefined
     };
   }
 
@@ -1685,19 +1686,23 @@
       shortcut.textContent = pos.side === "SHORT" ? "📍 Position (S)" : "📍 Position (L)";
     }
     if (riskBadgeEl && window.PrismLotB && window.PrismLotB.computePositionRisk) {
-      const rInfo = window.PrismLotB.computePositionRisk(pos, 100);
+      const declaredCap = typeof getDeclaredCapitalEur === "function" ? getDeclaredCapitalEur() : null;
+      const rInfo = window.PrismLotB.computePositionRisk(pos, 100, declaredCap);
       const parts = [];
       if (rInfo.riskUsdc !== null) {
-        parts.push(`Risque stop : ${fmtNum(rInfo.riskUsdc, 2)} USDC / 100 € (${Math.round(rInfo.pctOfCeiling)} %)`);
+        parts.push(`Risque stop : ${fmtNum(rInfo.riskUsdc, 2)} USDC / ${rInfo.ceilingEur} € (${Math.round(rInfo.pctOfCeiling)} %)`);
       } else if (rInfo.stopDistPct !== null) {
         parts.push(`Dist. stop : ${fmtNum(rInfo.stopDistPct, 2)} %`);
       }
       if (rInfo.rr !== null) {
         parts.push(`R/R 1:${fmtNum(rInfo.rr, 2)}`);
       }
+      if (rInfo.leverageAlert) {
+        parts.push(`⚠️ Levier > 1× (veto Victor)`);
+      }
       if (parts.length) {
         riskBadgeEl.textContent = parts.join(" · ");
-        riskBadgeEl.classList.toggle("over-cap", Boolean(rInfo.overCeiling));
+        riskBadgeEl.classList.toggle("over-cap", Boolean(rInfo.overCeiling || rInfo.leverageAlert));
         riskBadgeEl.classList.remove("hidden");
       } else {
         riskBadgeEl.classList.add("hidden");
@@ -5909,19 +5914,34 @@
     modal.classList.remove("hidden");
   }
 
+  function getDeclaredCapitalEur() {
+    const inp = document.getElementById("guardCapitalInput");
+    if (inp && inp.value !== "") {
+      const v = Number(inp.value);
+      if (Number.isFinite(v) && v >= 100) return v;
+    }
+    try {
+      const saved = Number(localStorage.getItem("prism_capital_eur"));
+      if (Number.isFinite(saved) && saved >= 100) return saved;
+    } catch (_) {}
+    return null;
+  }
+
   function updateExpressCheckUI() {
     const V = window.PrismV070;
     if (!V) return;
     const allPos = getSavedPositions();
     const curPos = allPos[state.instId] || null;
     const macroEvents = typeof getMacroEvents === "function" ? getMacroEvents() : [];
+    const capitalEur = getDeclaredCapitalEur();
     const res = V.computeExpressCheck({
       currentPos: curPos,
       currentInstId: state.instId,
       allPositions: allPos,
       macroEvents,
       nowMs: Date.now(),
-      ceilingEur: 100
+      ceilingEur: 100,
+      capitalEur
     });
     const applyRow = (id, item) => {
       const el = document.getElementById(id);
@@ -5933,11 +5953,13 @@
     applyRow("expRrVal", res.rr);
     applyRow("expCorrVal", res.correlation);
     applyRow("expMacroVal", res.macro);
+    applyRow("expLevVal", res.leverage);
 
     const badge = document.getElementById("expGlobalBadge");
     if (badge) {
-      const statuses = [res.risk.status, res.rr.status, res.correlation.status, res.macro.status];
-      if (statuses.includes("danger")) { badge.textContent = "Plafond dépassé"; badge.className = "status-tag bear"; }
+      const statuses = [res.risk.status, res.rr.status, res.correlation.status, res.macro.status, res.leverage ? res.leverage.status : "neutral"];
+      if (res.leverage && res.leverage.vetoActive) { badge.textContent = "Veto levier > 1×"; badge.className = "status-tag bear"; }
+      else if (statuses.includes("danger")) { badge.textContent = "Plafond dépassé"; badge.className = "status-tag bear"; }
       else if (statuses.includes("warn")) { badge.textContent = "Point d'attention"; badge.className = "status-tag warn"; }
       else if (statuses.every(s => s === "ok")) { badge.textContent = "4/4 conformes"; badge.className = "status-tag bull"; }
       else { badge.textContent = "Incomplet"; badge.className = "status-tag neutral"; }
@@ -7513,35 +7535,76 @@
     const direction = document.getElementById("btDirInput")?.value || "BOTH";
     const stopPct = Number(document.getElementById("btStopInput")?.value) || 2.0;
     const tpPct = Number(document.getElementById("btTpInput")?.value) || 4.0;
-    const riskEur = Number(document.getElementById("btRiskInput")?.value) || 50;
-    const feePct = Number(document.getElementById("btFeeInput")?.value) ?? 0.10;
+    const capitalEur = Number(document.getElementById("btCapitalInput")?.value) || 3000;
+    const riskEur = Number(document.getElementById("btRiskInput")?.value) || 30;
+    const feeRaw = document.getElementById("btFeeInput")?.value;
+    const feePct = (feeRaw !== "" && feeRaw !== undefined && Number.isFinite(Number(feeRaw))) ? Number(feeRaw) : 0.16;
 
     if (btn) btn.disabled = true;
-    resBox.innerHTML = `<div class="daily-empty">Chargement de 300 bougies OKX (${escapeHtmlV080(state.instId)} · ${escapeHtmlV080(tf)})…</div>`;
+    resBox.innerHTML = `<div class="daily-empty">Chargement de 300 bougies fermées OKX (${escapeHtmlV080(state.instId)} · ${escapeHtmlV080(tf)})…</div>`;
 
     try {
       const candles = await fetchOkxCandles(state.instId, tf, 1);
-      const bt = V10.runFastBacktest(candles, { rule, direction, stopPct, tpPct, riskEur, feePct });
+      const bt = V10.runFastBacktest(candles, { rule, direction, stopPct, tpPct, capitalEur, riskEur, feePct });
       if (!bt.valid) {
         resBox.innerHTML = `<div class="daily-empty">${escapeHtmlV080(bt.error || "Données insuffisantes.")}</div>`;
         return;
       }
+
+      const warnHtml = bt.guardrailWarnings && bt.guardrailWarnings.length
+        ? `<div style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);font-size:12px;line-height:1.4;">
+            ${bt.guardrailWarnings.map(w => "⚠️ " + escapeHtmlV080(w)).join("<br>")}
+          </div>`
+        : "";
+
+      const metaLine = `<div style="font-size:11px;color:var(--muted,#94a3b8);margin-bottom:8px;">
+        Bougies fermées : <strong>${bt.candlesUsed}</strong> · Notionnel plafonné : <strong>${bt.notionalEur.toFixed(0)} €</strong> (levier ${bt.effectiveLeverage.toFixed(2)}× ≤ 1×) · Risque stop : <strong>${bt.effectiveStopRiskEur.toFixed(2)} €</strong> (plafond ${bt.maxRiskAllowedEur} €)
+      </div>`;
+
+      const footerNotes = `<div style="margin-top:8px;font-size:11px;color:var(--muted,#94a3b8);line-height:1.4;">
+        • ${escapeHtmlV080(bt.fundingNote)}<br>
+        • ${escapeHtmlV080(bt.prismValidationDisclaimer)}
+      </div>`;
+
+      if (!bt.sampleSufficient) {
+        resBox.innerHTML = `
+          ${warnHtml}
+          ${metaLine}
+          <div style="padding:10px 12px;border-radius:8px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.35);font-size:12px;line-height:1.45;">
+            <strong>Échantillon insuffisant : ${bt.tradesCount} &lt; ${bt.minTradesRequired} trades</strong><br>
+            Les métriques de performance (taux de réussite, Profit Factor, espérance, PnL net) sont bloquées sous 30 trades pour éviter toute conclusion statistiquement trompeuse.
+          </div>
+          ${footerNotes}
+        `;
+        return;
+      }
+
       const eqVals = bt.equityCurve.map(p => p.equity);
       const pnlColor = bt.netPnlEur > 0 ? "#22c55e" : (bt.netPnlEur < 0 ? "#ef4444" : "");
+      const stressColor = bt.stress.netPnlEur > 0 ? "#22c55e" : (bt.stress.netPnlEur < 0 ? "#ef4444" : "");
       resBox.innerHTML = `
+        ${warnHtml}
+        ${metaLine}
         <div class="kv-grid">
-          <div class="kv"><span>Trades simulés (${bt.candlesUsed} b.)</span><strong>${bt.tradesCount} (${bt.wins}G/${bt.losses}P)</strong></div>
-          <div class="kv"><span>Win Rate</span><strong>${bt.winRatePct.toFixed(1)} %</strong></div>
-          <div class="kv"><span>PnL net simulé</span><strong style="color:${pnlColor}">${bt.netPnlEur >= 0 ? "+" : ""}${bt.netPnlEur.toFixed(2)} €</strong></div>
-          <div class="kv"><span>Profit Factor</span><strong>${escapeHtmlV080(bt.profitFactorLabel)}</strong></div>
-          <div class="kv"><span>Drawdown max</span><strong>-${bt.maxDrawdownEur.toFixed(2)} €</strong></div>
-          <div class="kv"><span>Espérance (R)</span><strong>${bt.expectancyR >= 0 ? "+" : ""}${bt.expectancyR.toFixed(2)} R</strong></div>
+          <div class="kv"><span>Trades (${bt.candlesUsed} b. fermées)</span><strong>${bt.tradesCount} (${bt.wins}G/${bt.losses}P)</strong></div>
+          <div class="kv"><span>Win Rate (BASE ${bt.feePct.toFixed(2)} %)</span><strong>${bt.winRatePct.toFixed(1)} %</strong></div>
+          <div class="kv"><span>PnL BASE (${bt.feePct.toFixed(2)} % A/R)</span><strong style="color:${pnlColor}">${bt.netPnlEur >= 0 ? "+" : ""}${bt.netPnlEur.toFixed(2)} €</strong></div>
+          <div class="kv"><span>Profit Factor (BASE)</span><strong>${escapeHtmlV080(bt.profitFactorLabel)}</strong></div>
+          <div class="kv"><span>Drawdown max (BASE)</span><strong>-${bt.maxDrawdownEur.toFixed(2)} €</strong></div>
+          <div class="kv"><span>Espérance R (BASE)</span><strong>${bt.expectancyR >= 0 ? "+" : ""}${bt.expectancyR.toFixed(2)} R</strong></div>
+        </div>
+        <div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:rgba(148,163,184,0.08);border:1px solid rgba(148,163,184,0.22);font-size:12px;">
+          <strong>Scénario STRESS (${bt.stress.feePct.toFixed(2)} % A/R · 0,12 %/face)</strong> :
+          PnL <strong style="color:${stressColor}">${bt.stress.netPnlEur >= 0 ? "+" : ""}${bt.stress.netPnlEur.toFixed(2)} €</strong> ·
+          WR <strong>${bt.stress.winRatePct.toFixed(1)} %</strong> ·
+          PF <strong>${escapeHtmlV080(bt.stress.profitFactorLabel)}</strong> ·
+          Espérance <strong>${bt.stress.expectancyR >= 0 ? "+" : ""}${bt.stress.expectancyR.toFixed(2)} R</strong> ·
+          DD <strong>-${bt.stress.maxDrawdownEur.toFixed(2)} €</strong>
         </div>
         <div class="svg-chart-box mini-svg">
-          ${bt.tradesCount >= 1
-            ? V10.renderSparklineSvg(eqVals, { height: 76, includeZero: true, ariaLabel: "Courbe d'équité backtest" })
-            : '<div class="svg-empty">Aucun déclenchement sur cette fenêtre de 300 bougies avec ces paramètres.</div>'}
+          ${V10.renderSparklineSvg(eqVals, { height: 76, includeZero: true, ariaLabel: "Courbe d'équité backtest BASE" })}
         </div>
+        ${footerNotes}
       `;
     } catch (_) {
       resBox.innerHTML = '<div class="daily-empty">Impossible de charger les bougies OKX pour cette simulation.</div>';
@@ -7656,6 +7719,27 @@
       e.preventDefault();
       runBacktestFromForm();
     });
+
+    const guardCapEl = document.getElementById("guardCapitalInput");
+    if (guardCapEl) {
+      try {
+        const savedCap = localStorage.getItem("prism_capital_eur");
+        if (savedCap && Number.isFinite(Number(savedCap)) && Number(savedCap) >= 100) {
+          guardCapEl.value = savedCap;
+        }
+      } catch (_) {}
+      const syncCap = () => {
+        const v = Number(guardCapEl.value);
+        try {
+          if (Number.isFinite(v) && v >= 100) localStorage.setItem("prism_capital_eur", String(v));
+          else localStorage.removeItem("prism_capital_eur");
+        } catch (_) {}
+        renderPositionOnChart();
+        updateExpressCheckUI();
+      };
+      guardCapEl.addEventListener("input", syncCap);
+      guardCapEl.addEventListener("change", syncCap);
+    }
   }
 
   // Boot

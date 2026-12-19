@@ -530,14 +530,17 @@
 
   function computeExpressCheck(opts) {
     const o = opts || {};
-    const cap = Number.isFinite(o.ceilingEur) && o.ceilingEur > 0 ? o.ceilingEur : 100;
+    const baseCap = Number.isFinite(Number(o.ceilingEur)) && Number(o.ceilingEur) > 0 ? Number(o.ceilingEur) : 100;
+    const capitalEur = Number.isFinite(Number(o.capitalEur)) && Number(o.capitalEur) > 0 ? Number(o.capitalEur) : null;
+    const cap = capitalEur !== null ? Number(Math.min(capitalEur * 0.01, baseCap).toFixed(2)) : baseCap;
     const cur = o.currentPos || null;
     const curInst = o.currentInstId || "";
     const allPos = (o.allPositions && typeof o.allPositions === "object") ? o.allPositions : {};
     const macroEvents = Array.isArray(o.macroEvents) ? o.macroEvents : [];
     const nowMs = Number.isFinite(o.nowMs) ? o.nowMs : Date.now();
+    const capSuffix = capitalEur !== null ? (cap + " € [min(1 %, " + baseCap + " €)]") : (cap + " €");
 
-    // Point 1: Risque au stop vs plafond 100 €
+    // Point 1: Risque au stop vs plafond min(1 % capital, 100 €)
     let riskUsdc = null;
     let riskStatus = "neutral";
     let riskLabel = "Aucune position / stop manquant";
@@ -552,10 +555,10 @@
         riskUsdc = calcSingleRisk(cur);
         if (riskUsdc <= cap) {
           riskStatus = "ok";
-          riskLabel = "Sous plafond (" + riskUsdc.toFixed(2) + " / " + cap + " €)";
+          riskLabel = "Sous plafond (" + riskUsdc.toFixed(2) + " / " + capSuffix + ")";
         } else {
           riskStatus = "danger";
-          riskLabel = "Au-dessus du plafond (" + riskUsdc.toFixed(2) + " / " + cap + " €)";
+          riskLabel = "Au-dessus du plafond (" + riskUsdc.toFixed(2) + " / " + capSuffix + ")";
         }
       }
     }
@@ -583,10 +586,17 @@
     }
     const entries = Object.entries(merged).filter(([, p]) => p && Number.isFinite(Number(p.entry)) && Number(p.entry) > 0);
     let totalRiskUsdc = 0;
+    let totalNotionalUsdc = 0;
+    let maxDeclaredLev = 0;
     const bySide = { LONG: [], SHORT: [] };
     for (const [sym, p] of entries) {
       const r = calcSingleRisk(p);
       if (r !== null) totalRiskUsdc += r;
+      const pLev = Number.isFinite(Number(p.leverage)) && Number(p.leverage) > 0 ? Number(p.leverage) : 1;
+      if (pLev > maxDeclaredLev) maxDeclaredLev = pLev;
+      if (Number.isFinite(Number(p.margin)) && Number(p.margin) > 0) {
+        totalNotionalUsdc += Number(p.margin) * pLev;
+      }
       const side = String(p.side || "LONG").toUpperCase() === "SHORT" ? "SHORT" : "LONG";
       bySide[side].push(sym.replace("-USDT-SWAP", ""));
     }
@@ -613,11 +623,35 @@
       macroLabel = upcoming.length + " annonce(s) < 24 h · prochaine : " + (upcoming[0].type || "Annonce");
     }
 
+    // Point 5: Contrôle explicite du levier effectif <= 1x (veto Victor > 1x)
+    const curLev = (cur && Number.isFinite(Number(cur.leverage)) && Number(cur.leverage) > 0) ? Number(cur.leverage) : null;
+    const effectiveLeverage = (capitalEur !== null && totalNotionalUsdc > 0)
+      ? Number((totalNotionalUsdc / capitalEur).toFixed(4))
+      : (curLev !== null ? curLev : (maxDeclaredLev > 0 ? maxDeclaredLev : null));
+    const maxLevObserved = Math.max(curLev || 0, maxDeclaredLev || 0, effectiveLeverage || 0);
+    let levStatus = "neutral";
+    let levLabel = "Aucune position (plafond ≤ 1×)";
+    let vetoActive = false;
+    if (entries.length > 0) {
+      if (maxLevObserved > 1) {
+        levStatus = "danger";
+        vetoActive = true;
+        levLabel = "Levier > 1× (" + Number(maxLevObserved.toFixed(2)) + "×) — veto Victor au-dessus de 1×";
+      } else {
+        levStatus = "ok";
+        levLabel = "Conforme ≤ 1× (" + Number((maxLevObserved || 1).toFixed(2)) + "×)";
+      }
+    }
+
     return {
-      risk: { status: riskStatus, label: riskLabel, riskUsdc },
+      risk: { status: riskStatus, label: riskLabel, riskUsdc, ceilingEur: cap },
       rr: { status: rrStatus, label: rrLabel, value: rr },
       correlation: { status: corrStatus, label: corrLabel, totalRiskUsdc, openCount: entries.length, sameSideAssets },
-      macro: { status: macroStatus, label: macroLabel, upcomingCount: upcoming.length, nextEvent: upcoming[0] || null }
+      macro: { status: macroStatus, label: macroLabel, upcomingCount: upcoming.length, nextEvent: upcoming[0] || null },
+      leverage: { status: levStatus, label: levLabel, value: maxLevObserved || null, effectiveLeverage, vetoActive },
+      ceilingEur: cap,
+      baseCeilingEur: baseCap,
+      capitalEur
     };
   }
 

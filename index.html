@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>PRISM Terminal · v1.0.0 (OKX)</title>
+  <title>PRISM Terminal · v1.0.1 (OKX)</title>
   <meta name="description" content="Terminal graphique crypto temps réel OKX — Indicateurs PRISM, ÉTAT N55, MTF, Funding, Garde-fou et Replay.">
   <meta name="theme-color" content="#0B111A">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="logo-prism.svg">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=1.0.0">
+  <link rel="stylesheet" href="styles.css?v=1.0.1">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -23,7 +23,7 @@
         <img src="logo-prism.svg" alt="Logo PRISM" class="brand-logo" width="32" height="32">
         <div class="brand-text">
           <span class="brand-title">PRISM Terminal</span>
-          <span class="brand-sub">v1.0.0 · Lecture seule OKX</span>
+          <span class="brand-sub">v1.0.1 · Lecture seule OKX</span>
         </div>
       </div>
 
@@ -450,15 +450,16 @@
                 </label>
                 <label><span>Stop (%)</span><input id="btStopInput" type="number" step="0.1" min="0.2" max="25" value="2.0"></label>
                 <label><span>Objectif (%)</span><input id="btTpInput" type="number" step="0.1" min="0.2" max="50" value="4.0"></label>
-                <label><span>Risque / trade (€)</span><input id="btRiskInput" type="number" step="5" min="5" max="1000" value="50"></label>
-                <label><span>Frais A/R (%)</span><input id="btFeeInput" type="number" step="0.01" min="0" max="2" value="0.10"></label>
+                <label><span>Capital déclaré (€)</span><input id="btCapitalInput" type="number" step="100" min="100" max="10000000" value="3000"></label>
+                <label><span>Risque / trade (€)</span><input id="btRiskInput" type="number" step="5" min="1" max="100" value="30"></label>
+                <label><span>Frais BASE A/R (%)</span><input id="btFeeInput" type="number" step="0.01" min="0" max="2" value="0.16"></label>
               </div>
-              <button type="submit" id="btRunBtn" class="btn-primary bt-run-btn">▶ Lancer la simulation (300 bougies OKX)</button>
+              <button type="submit" id="btRunBtn" class="btn-primary bt-run-btn">▶ Lancer la simulation (300 bougies fermées OKX)</button>
             </form>
             <div id="btResultBox" class="bt-result-box">
-              <div class="daily-empty">Configure les paramètres ci-dessus et lance une simulation causale sur les 300 dernières bougies réelles OKX de la paire active.</div>
+              <div class="daily-empty">Configure les paramètres ci-dessus et lance une simulation causale (entrée open[i+1], gap SL, frais BASE 0,16 % &amp; STRESS 0,24 %, levier ≤ 1×, seuil ≥ 30 trades).</div>
             </div>
-            <p class="card-note">Simulation pédagogique sur l'historique OKX récent (jusqu'à 300 bougies) — les performances passées ne préjugent pas des résultats futurs. Le backtest multi-années viendra avec le Mac Studio.</p>
+            <p class="card-note">Simulateur pédagogique sur bougies fermées OKX (entrée open[i+1], frais BASE 0,16 % / STRESS 0,24 % A/R, funding perpétuel 8 h non modélisé, levier effectif ≤ 1×). Ne vaut pas validation PRISM (critères C1–C6, DSR/PBO absents). Le backtest multi-années viendra avec le Mac Studio.</p>
           </div>
         </div>
 
@@ -980,15 +981,19 @@
 
         <!-- TAB 2: GARDE-FOU (CHECKLIST + RISQUE + CORRÉLATION + ANNONCES) -->
         <div class="tab-pane" id="tab-guard" role="tabpanel">
-          <!-- CONTRÔLE EXPRESS 4 POINTS AVANT ENTRÉE (v0.7.0) -->
+          <!-- CONTRÔLE EXPRESS 5 POINTS AVANT ENTRÉE (v1.0.1) -->
           <div class="card" id="expressCheckCard">
             <div class="card-head">
-              <h2>Contrôle express avant entrée (4 pts)</h2>
+              <h2>Contrôle express avant entrée (5 pts)</h2>
               <span id="expGlobalBadge" class="status-tag neutral">—</span>
+            </div>
+            <div class="guard-capital-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:12px;">
+              <label for="guardCapitalInput" style="color:var(--muted,#94a3b8);">Capital déclaré (€ · plafond min(1 %, 100 €))</label>
+              <input id="guardCapitalInput" type="number" min="100" step="100" placeholder="ex. 3000" style="width:110px;padding:4px 8px;border-radius:6px;border:1px solid rgba(148,163,184,0.28);background:rgba(15,23,42,0.65);color:inherit;font-size:12px;">
             </div>
             <div class="express-list">
               <div class="express-row">
-                <span class="express-k">1. Risque stop (vs 100 €)</span>
+                <span class="express-k">1. Risque stop (min 1 % / 100 €)</span>
                 <strong id="expRiskVal" class="express-v">—</strong>
               </div>
               <div class="express-row">
@@ -1003,8 +1008,12 @@
                 <span class="express-k">4. Annonces éco &lt; 24 h</span>
                 <strong id="expMacroVal" class="express-v">—</strong>
               </div>
+              <div class="express-row">
+                <span class="express-k">5. Levier effectif (≤ 1×)</span>
+                <strong id="expLevVal" class="express-v">—</strong>
+              </div>
             </div>
-            <p class="card-note">Garde-fou mathématique objectif · jamais un conseil d'achat ou de vente.</p>
+            <p class="card-note">Garde-fou mathématique objectif (plafond min(1 % du capital, 100 €), levier ≤ 1× — veto Victor au-dessus de 1×) · jamais un conseil d'achat ou de vente.</p>
           </div>
           <!-- MA POSITION SUR LE GRAPHIQUE (LECTURE SEULE) -->
           <div class="card" id="positionCard">
@@ -1251,12 +1260,12 @@
   </div>
 
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
-  <script src="freq_hist.js?v=1.0.0"></script>
-  <script src="lotb.js?v=1.0.0"></script>
-  <script src="v070.js?v=1.0.0"></script>
-  <script src="v080.js?v=1.0.0"></script>
-  <script src="v090.js?v=1.0.0"></script>
-  <script src="v100.js?v=1.0.0"></script>
-  <script src="app.js?v=1.0.0"></script>
+  <script src="freq_hist.js?v=1.0.1"></script>
+  <script src="lotb.js?v=1.0.1"></script>
+  <script src="v070.js?v=1.0.1"></script>
+  <script src="v080.js?v=1.0.1"></script>
+  <script src="v090.js?v=1.0.1"></script>
+  <script src="v100.js?v=1.0.1"></script>
+  <script src="app.js?v=1.0.1"></script>
 </body>
 </html>
