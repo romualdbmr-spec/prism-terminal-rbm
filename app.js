@@ -15,7 +15,10 @@
     journal: "prism_v02_journal",
     positions: "prism_v03_positions",
     favorites: "prism_v04_favorites",
-    drawings: "prism_v03_drawings"
+    drawings: "prism_v03_drawings",
+    flags: "prism_v052_flags",
+    watchLevels: "prism_v052_watch_levels",
+    wlPrefs: "prism_v052_wl_prefs"
   };
 
   const state = {
@@ -23,7 +26,9 @@
     tf: "15m",
     theme: localStorage.getItem(STORAGE_KEYS.theme) || "dark",
     candles: [],           // full array for active instId & tf
-    mtf: { "15m": [], "1H": [], "4H": [] },
+    mtf: { "15m": [], "1H": [], "4H": [], "1D": [], "1W": [] },
+    fundingHistory: [],
+    fundingAvg7Pct: null,
     candles1D: [],
     candles1W: [],
     macro: {
@@ -49,7 +54,7 @@
     div: { regular: true, hidden: false, last: null, count: 0 },
     drawMode: null,        // null | "hline" | "trendline"
     drawPendingPoint: null,
-    layers: { bb: true, ema: true, sr: true, sessions: true },
+    layers: { bb: true, ema: true, sr: true, sessions: true, retLevels: true },
     ws: null,
     wsConnected: false,
     wsPingTimer: null,
@@ -77,6 +82,7 @@
   let sessionSeries = null;
   let rsiSeries = null;
   let srPriceLines = [];
+  let retLevelPriceLines = [];
   let positionPriceLines = [];
   let drawingHLineHandles = [];
   let drawingTrendSeries = [];
@@ -435,7 +441,7 @@
   // Exact RETOURNEMENT_MTF_v3.pine + SYNTHESE_MTF_v5_6.pine on a candle series
   function evalMTFSeries(candles) {
     if (!candles || candles.length < 60) {
-      return { trend: "n.d.", trendClass: "neutral", rsi: null, stateCode: -1, stateLabel: "historique court", conf: null, inv: null };
+      return { trend: "n.d.", trendClass: "neutral", rsi: null, stateCode: -1, stateLabel: "n.d. (historique court)", conf: null, inv: null };
     }
     // Use confirmed/closed bars (exclude forming bar)
     const bars = candles.length > 2 ? candles.slice(0, -1) : candles;
@@ -499,7 +505,8 @@
     const closeBelow50 = e50 !== null && c < e50;
 
     let code = -1, conf = null, inv = null;
-    if (e200 !== null && e50 !== null && e20 !== null) {
+    // Garde historique fidèle à RETOURNEMENT_MTF_v3.pine (minBarsEma200 = 400)
+    if (bars.length >= 400 && e200 !== null && e50 !== null && e20 !== null) {
       let regime = 3;
       if (e20 < e50 && e50 < e200 && c < e50) regime = 1;
       else if (e20 > e50 && e50 > e200 && c > e50) regime = 2;
@@ -533,7 +540,7 @@
       6: "repli en cours",
       7: "retourn. baissier probable",
       8: "retourn. baissier confirmé",
-      "-1": "historique court"
+      "-1": "n.d. (historique court)"
     };
 
     return {
@@ -625,10 +632,24 @@
   }
 
   async function fetchOkxFunding(instId) {
+    if (!instId || !instId.endsWith("-SWAP")) return null;
     const res = await fetch(`${OKX_REST}/public/funding-rate?instId=${encodeURIComponent(instId)}`);
     const json = await res.json();
     if (json.code === "0" && json.data && json.data[0]) return json.data[0];
     return null;
+  }
+
+  async function fetchOkxFundingHistory(instId) {
+    if (!instId || !instId.endsWith("-SWAP")) return [];
+    const res = await fetch(`${OKX_REST}/public/funding-rate-history?instId=${encodeURIComponent(instId)}&limit=60`);
+    const json = await res.json();
+    if (json.code === "0" && Array.isArray(json.data)) {
+      return json.data.map(d => ({
+        ratePct: Number(d.realizedRate ?? d.fundingRate) * 100,
+        time: Number(d.fundingTime)
+      })).filter(d => Number.isFinite(d.ratePct) && Number.isFinite(d.time)).reverse();
+    }
+    return [];
   }
 
   function setWsBadge(mode, text) {
@@ -1107,19 +1128,52 @@
     updateRadarUI();
   }
 
+  function renderRetMtfChartLines(activeEval) {
+    if (!candleSeries) return;
+    for (const pl of retLevelPriceLines) {
+      try { candleSeries.removePriceLine(pl); } catch (_) {}
+    }
+    retLevelPriceLines = [];
+    if (!state.layers.retLevels || !activeEval) return;
+    if (Number.isFinite(activeEval.conf)) {
+      retLevelPriceLines.push(candleSeries.createPriceLine({
+        price: activeEval.conf,
+        color: "#60A5FA",
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: "Conf. RET v3"
+      }));
+    }
+    if (Number.isFinite(activeEval.inv)) {
+      retLevelPriceLines.push(candleSeries.createPriceLine({
+        price: activeEval.inv,
+        color: "#F59E0B",
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
+        axisLabelVisible: true,
+        title: "Inval. RET v3"
+      }));
+    }
+  }
+
   function updateMTFUI(mtfMap) {
-    const tfs = ["15m", "1H", "4H"];
+    const tfs = ["15m", "1H", "4H", "1D", "1W"];
     const tbody = document.getElementById("mtfTableBody");
     tbody.innerHTML = "";
-    const trends = [];
+    const coreTrends = [];
+    const rows = {};
     let activeEval = null;
+    const activeTfLbl = tfs.includes(state.tf) ? state.tf : "15m";
 
     for (const tf of tfs) {
       const ev = evalMTFSeries(mtfMap[tf] || []);
-      trends.push(ev.trend);
-      if (tf === state.tf || (tf === "15m" && !activeEval)) activeEval = ev;
+      rows[tf] = ev;
+      if (tf === "15m" || tf === "1H" || tf === "4H") coreTrends.push(ev.trend);
+      if (tf === activeTfLbl) activeEval = ev;
 
       const tr = document.createElement("tr");
+      if (tf === activeTfLbl) tr.className = "active-tf-row";
       const rsiStr = ev.rsi !== null ? fmtNum(ev.rsi, 1) : "—";
       const rsiStyle = (ev.rsi !== null && (ev.rsi >= 70 || ev.rsi <= 30)) ? 'style="color:#E08A00;font-weight:700"' : "";
       tr.innerHTML = `
@@ -1131,8 +1185,8 @@
       tbody.appendChild(tr);
     }
 
-    const allBull = trends.every(t => t === "Haussier");
-    const allBear = trends.every(t => t === "Baissier");
+    const allBull = coreTrends.every(t => t === "Haussier");
+    const allBear = coreTrends.every(t => t === "Baissier");
     const badge = document.getElementById("mtfGlobalBadge");
     if (allBull) {
       badge.textContent = "Aligné Haussier (3/3)";
@@ -1145,20 +1199,35 @@
     } else {
       badge.textContent = "Mixte / Transition";
       badge.className = "status-tag warn";
-      state.latestMtfSummary = `Mixte (${trends.join("/")})`;
+      state.latestMtfSummary = `Mixte (${coreTrends.join("/")})`;
     }
 
+    const tfLblEl = document.getElementById("retActiveTf");
+    if (tfLblEl) tfLblEl.textContent = activeTfLbl;
     if (activeEval) {
       document.getElementById("retConf").textContent = activeEval.conf ? fmtPx(activeEval.conf) : "—";
       document.getElementById("retInv").textContent = activeEval.inv ? fmtPx(activeEval.inv) : "—";
     }
-    state.latestMtfEvals = { trends, allBull, allBear, activeEval };
+    state.latestMtfEvals = { trends: coreTrends, rows, activeTf: activeTfLbl, allBull, allBear, activeEval };
+    renderRetMtfChartLines(activeEval);
     updateRadarUI();
   }
 
   function updateFundingUI(fr) {
     state.funding = fr;
-    if (!fr) return;
+    if (!fr) {
+      const valEl = document.getElementById("fundingVal");
+      const badge = document.getElementById("fundingAlertBadge");
+      const nextEl = document.getElementById("fundingNext");
+      const fill = document.getElementById("fundingBarFill");
+      if (valEl) { valEl.textContent = "— (Spot)"; valEl.style.color = "var(--text-muted)"; }
+      if (badge) { badge.textContent = "Spot (sans funding)"; badge.className = "status-tag neutral"; }
+      if (nextEl) nextEl.textContent = "—";
+      if (fill) fill.style.width = "0%";
+      renderFundingHistogram();
+      updateRadarUI();
+      return;
+    }
     const ratePct = Number(fr.fundingRate) * 100;
     const absPct = Math.abs(ratePct);
     const valEl = document.getElementById("fundingVal");
@@ -1195,7 +1264,105 @@
     fill.style.width = pctWidth + "%";
     fill.style.left = clamped >= 0 ? "50%" : (50 - pctWidth) + "%";
     fill.style.background = absPct >= 0.05 ? "var(--red)" : absPct >= 0.025 ? "var(--amber)" : "var(--accent)";
+    renderFundingHistogram();
     updateRadarUI();
+  }
+
+  function renderFundingHistogram() {
+    const canvas = document.getElementById("fundingHistCanvas");
+    const wrap = document.getElementById("fundingHistWrap");
+    const spotMsg = document.getElementById("fundingSpotMsg");
+    const avgEl = document.getElementById("fundingAvg7");
+    const lastEl = document.getElementById("fundingLastSettled");
+    if (!canvas || !wrap) return;
+
+    const isSwap = state.instId && state.instId.endsWith("-SWAP");
+    const hist = Array.isArray(state.fundingHistory) ? state.fundingHistory : [];
+
+    if (!isSwap) {
+      if (spotMsg) spotMsg.classList.remove("hidden");
+      if (avgEl) avgEl.textContent = "—";
+      if (lastEl) lastEl.textContent = "—";
+      state.fundingAvg7Pct = null;
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+    if (spotMsg) spotMsg.classList.add("hidden");
+
+    const last21 = hist.slice(-21);
+    const avg7 = last21.length ? last21.reduce((s, d) => s + d.ratePct, 0) / last21.length : null;
+    state.fundingAvg7Pct = avg7;
+    if (avgEl) avgEl.textContent = avg7 !== null ? ((avg7 >= 0 ? "+" : "") + fmtNum(avg7, 4) + " %") : "—";
+
+    const latestSettled = hist.length ? hist[hist.length - 1] : null;
+    if (lastEl) {
+      if (latestSettled) {
+        const d = new Date(latestSettled.time);
+        const utcStr = String(d.getUTCHours()).padStart(2, "0") + ":" + String(d.getUTCMinutes()).padStart(2, "0") + " UTC";
+        lastEl.textContent = `${latestSettled.ratePct >= 0 ? "+" : ""}${fmtNum(latestSettled.ratePct, 4)} % (${utcStr})`;
+      } else {
+        lastEl.textContent = "—";
+      }
+    }
+
+    const rect = wrap.getBoundingClientRect();
+    const W = Math.max(220, rect.width || 300);
+    const H = Math.max(60, rect.height || 82);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    if (!hist.length) return;
+    const show05 = Boolean(document.getElementById("toggleFund05")?.checked);
+    const maxData = Math.max(...hist.map(d => Math.abs(d.ratePct)), 0.015);
+    const yLim = Math.max(show05 ? 0.058 : 0.018, maxData * 1.18);
+    const padX = 6, padY = 8;
+    const midY = H / 2;
+    const scaleY = (H / 2 - padY) / yLim;
+
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(padX, midY); ctx.lineTo(W - padX, midY); ctx.stroke();
+
+    const drawRef = (pct, col, lbl) => {
+      for (const sgn of [1, -1]) {
+        const y = midY - sgn * pct * scaleY;
+        if (y < 2 || y > H - 2) continue;
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(padX, y); ctx.lineTo(W - padX, y); ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = col;
+        ctx.font = "600 9px ui-monospace, monospace";
+        ctx.textAlign = "right";
+        ctx.fillText((sgn > 0 ? "+" : "-") + lbl, W - padX - 2, y - 2);
+      }
+    };
+    drawRef(0.01, "rgba(148, 163, 184, 0.75)", "0,01%");
+    if (show05) drawRef(0.05, "rgba(248, 113, 113, 0.75)", "0,05%");
+
+    const plotW = W - padX * 2;
+    const step = plotW / hist.length;
+    const barW = Math.max(2, step - 1.5);
+    hist.forEach((d, i) => {
+      const x = padX + i * step + 0.5;
+      const h = Math.max(1.5, Math.abs(d.ratePct) * scaleY);
+      const y = d.ratePct >= 0 ? midY - h : midY;
+      ctx.fillStyle = Math.abs(d.ratePct) >= 0.05
+        ? "#F87171"
+        : d.ratePct >= 0.01
+          ? "#F59E0B"
+          : d.ratePct <= -0.01
+            ? "#2DD4BF"
+            : "#60A5FA";
+      ctx.fillRect(x, y, barW, h);
+    });
   }
 
   function updateClockAndSession() {
@@ -2294,7 +2461,16 @@
       "4. POSITION AFFICHÉE",
       ...posBullets.map(b => EMO[dotOf(b)] + " " + b),
       "",
-      "5. FLUX & POSITIONNEMENT MACRO (0 €)",
+      "5. RETOURNEMENT MTF (v3 · 5 UT) & FUNDING RATE (v2)",
+      ...(["15m", "1H", "4H", "1D", "1W"].map(u => {
+        const r = mtf && mtf.rows ? mtf.rows[u] : null;
+        return r ? `• ${u} : ${r.stateLabel} (RSI ${r.rsi !== null ? fmtNum(r.rsi, 1) : "—"} · Conf. ${r.conf ? fmtPx(r.conf) : "—"} · Inval. ${r.inv ? fmtPx(r.inv) : "—"})` : `• ${u} : —`;
+      })),
+      state.instId.endsWith("-SWAP") && fr
+        ? `• Funding v2 : ${(Number(fr.fundingRate) * 100 >= 0 ? "+" : "") + fmtNum(Number(fr.fundingRate) * 100, 4)} % / 8 h · Moy. 7 j : ${state.fundingAvg7Pct !== null ? ((state.fundingAvg7Pct >= 0 ? "+" : "") + fmtNum(state.fundingAvg7Pct, 4) + " %") : "—"}`
+        : "• Funding v2 : Réservé aux contrats Perp (SWAP)",
+      "",
+      "6. FLUX & POSITIONNEMENT MACRO (0 €)",
       ...macroItems.map(m => EMO[m.dot] + " " + m.text),
       "",
       "🟢 Aligné / RAS · 🟠 Attention / filtre · 🔴 Baissier / alerte · ⚪ Neutre",
@@ -2456,7 +2632,7 @@
       const k = localStorage.key(i);
       if (k && k.startsWith("prism_")) data[k] = localStorage.getItem(k);
     }
-    const payload = { app: "PRISM Terminal", version: "0.4", exportedAt: new Date().toISOString(), data };
+    const payload = { app: "PRISM Terminal", version: "0.5.2", exportedAt: new Date().toISOString(), data };
     const d = new Date();
     const ymd = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     downloadBlob("prism-terminal-backup-" + ymd + ".json", JSON.stringify(payload, null, 2), "application/json");
@@ -2489,6 +2665,7 @@
     loadPositionInputsForAsset();
     renderManualDrawings();
     renderFavorites();
+    if (typeof window.__prismRefreshV052 === "function") window.__prismRefreshV052();
     setBackupStatus("Sauvegarde restaurée", "ok");
     return true;
   }
@@ -2831,32 +3008,37 @@
 
     setWsBadge("", "Chargement OKX…");
     try {
-      const [mainC, c15, c1h, c4h, c1d, c1w, tk, fr] = await Promise.all([
-        fetchOkxCandles(instId, tf, tf === "4H" || tf === "1H" ? 2 : 1),
-        tf === "15m" ? Promise.resolve(null) : fetchOkxCandles(instId, "15m", 1),
+      const [mainC, c15, c1h, c4h, c1d, c1w, tk, fr, frHist] = await Promise.all([
+        fetchOkxCandles(instId, tf, 2),
+        tf === "15m" ? Promise.resolve(null) : fetchOkxCandles(instId, "15m", 2),
         tf === "1H" ? Promise.resolve(null) : fetchOkxCandles(instId, "1H", 2),
         tf === "4H" ? Promise.resolve(null) : fetchOkxCandles(instId, "4H", 2),
-        tf === "1D" ? Promise.resolve(null) : fetchOkxCandles(instId, "1D", 1).catch(() => []),
-        fetchOkxCandles(instId, "1W", 1).catch(() => []),
+        tf === "1D" ? Promise.resolve(null) : fetchOkxCandles(instId, "1D", 2).catch(() => []),
+        fetchOkxCandles(instId, "1W", 2).catch(() => []),
         fetchOkxTicker(instId),
-        fetchOkxFunding(instId)
+        fetchOkxFunding(instId),
+        fetchOkxFundingHistory(instId).catch(() => [])
       ]);
 
       state.candles = mainC;
-      state.mtf = {
-        "15m": tf === "15m" ? mainC : c15,
-        "1H": tf === "1H" ? mainC : c1h,
-        "4H": tf === "4H" ? mainC : c4h
-      };
       state.candles1D = tf === "1D" ? mainC : (c1d || []);
       state.candles1W = c1w || [];
+      state.fundingHistory = frHist || [];
+      state.mtf = {
+        "15m": tf === "15m" ? mainC : (c15 || []),
+        "1H": tf === "1H" ? mainC : (c1h || []),
+        "4H": tf === "4H" ? mainC : (c4h || []),
+        "1D": state.candles1D,
+        "1W": state.candles1W
+      };
 
       renderChartsFromCandles(state.candles, true);
       loadPositionInputsForAsset();
       renderManualDrawings();
       renderFavorites();
       if (tk) updateTickerUI(tk);
-      if (fr) updateFundingUI(fr);
+      updateFundingUI(fr);
+      if (typeof window.__prismIngestActiveAsset === "function") window.__prismIngestActiveAsset(instId, state.candles1D, fr);
       updateN55UI(state.mtf["4H"]);
       updateMTFUI(state.mtf);
       renderCorrelationMatrix();
@@ -2892,6 +3074,13 @@
     });
 
     // Layer toggles
+    document.getElementById("toggleRetLevels")?.addEventListener("change", (e) => {
+      state.layers.retLevels = e.target.checked;
+      renderRetMtfChartLines(state.latestMtfEvals ? state.latestMtfEvals.activeEval : null);
+    });
+    document.getElementById("toggleFund05")?.addEventListener("change", () => {
+      renderFundingHistogram();
+    });
     const toggleMap = { toggleBB: "bb", toggleEMA: "ema", toggleSR: "sr", toggleSessions: "sessions" };
     Object.entries(toggleMap).forEach(([elId, key]) => {
       document.getElementById(elId).addEventListener("change", (e) => {
@@ -3139,6 +3328,1808 @@
     });
   }
 
+  // =========================================================================
+  // v0.5.2: BULLES OKX (CANVAS HiDPI) + LISTES TRADINGVIEW & 4 COMPLÉMENTS
+  // =========================================================================
+  const STABLE_BASES = new Set(["USDT", "USDC", "DAI", "FDUSD", "TUSD", "PYUSD", "USDG", "USDE", "EURT", "USDP", "USTC", "AEUR", "EURC"]);
+  const FLAG_CYCLE = [null, "red", "orange", "green"];
+
+  const v052 = {
+    view: "chart", // "chart" | "bubbles"
+    watchlists: null,
+    activeListId: "principale",
+    wlSearch: "",
+    wlFlagFilter: "all",
+    wlSortKey: "chg24h", // "chg24h" | "volUsd" | "funding" | "distHB"
+    wlSortDir: "desc",
+    tickers: { SWAP: [], SPOT: [] },
+    tickerMap: new Map(), // instId -> normalized item
+    tickersUpdatedAt: { SWAP: 0, SPOT: 0 },
+    btcChg24h: { SWAP: 0, SPOT: 0 },
+    btcRet7d: null,
+    candle1DCache: new Map(), // instId -> { ts, ret7d, sweep, wick }
+    fundingCache: new Map(),  // instId -> { ts, ratePct }
+    enrichInFlight: false,
+    cryptoSwapIds: null,
+    iconCache: new Map(),
+    iconRedrawScheduled: false,
+    tfChgCache: new Map(),
+    tfLoadToken: 0,
+    volRatioCache: new Map(),
+    volRatioToken: 0,
+    bubbles: {
+      market: "SWAP",
+      scope: "top100", // "top50" | "top100" | "all" | "lists" | "flags"
+      tf: "1D", // "5m" | "15m" | "1H" | "4H" | "1D" | "1W" | "1M"
+      mode: "bubbles", // "bubbles" | "table"
+      tableSortKey: "chg",
+      tableSortDir: "desc",
+      sizeBy: "chg",  // "chg" | "vol" | "vsbtc" | "funding"
+      liquidOnly: false,
+      fullscreen: false,
+      longPressTimer: null,
+      longPressTriggered: false,
+      toastTimer: null,
+      fundingLoadToken: 0,
+      search: "",
+      nodes: [],
+      rafId: null,
+      simFrames: 0,
+      hovered: null,
+      pointerDownPos: null
+    }
+  };
+
+  function getFlags() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEYS.flags) || "{}"); } catch (_) { return {}; }
+  }
+  function saveFlags(obj) {
+    localStorage.setItem(STORAGE_KEYS.flags, JSON.stringify(obj));
+  }
+  function getFlag(instId) {
+    const flags = getFlags();
+    return flags[instId] || flags[baseFromInst(instId)] || null;
+  }
+  function cycleFlag(instId) {
+    const flags = getFlags();
+    const cur = flags[instId] || null;
+    const next = FLAG_CYCLE[(FLAG_CYCLE.indexOf(cur) + 1) % FLAG_CYCLE.length];
+    if (next) flags[instId] = next;
+    else delete flags[instId];
+    saveFlags(flags);
+    renderActiveWatch();
+    renderWatchlistRows();
+    if (v052.view === "bubbles") rebuildBubbles();
+  }
+
+  function getWatchLevels() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEYS.watchLevels) || "{}"); } catch (_) { return {}; }
+  }
+  function saveWatchLevels(obj) {
+    localStorage.setItem(STORAGE_KEYS.watchLevels, JSON.stringify(obj));
+  }
+  function setWatchLevel(instId, level) {
+    const map = getWatchLevels();
+    const num = Number(level);
+    if (Number.isFinite(num) && num > 0) map[instId] = { level: num, updatedAt: Date.now() };
+    else delete map[instId];
+    saveWatchLevels(map);
+    renderActiveWatch();
+    renderWatchlistRows();
+  }
+
+  function loadWlPrefs() {
+    try {
+      const p = JSON.parse(localStorage.getItem(STORAGE_KEYS.wlPrefs) || "{}");
+      if (p.activeListId) v052.activeListId = p.activeListId;
+      if (p.wlSortKey) v052.wlSortKey = p.wlSortKey;
+      if (p.wlSortDir) v052.wlSortDir = p.wlSortDir;
+      if (p.wlFlagFilter) v052.wlFlagFilter = p.wlFlagFilter;
+    } catch (_) {}
+  }
+  function saveWlPrefs() {
+    localStorage.setItem(STORAGE_KEYS.wlPrefs, JSON.stringify({
+      activeListId: v052.activeListId,
+      wlSortKey: v052.wlSortKey,
+      wlSortDir: v052.wlSortDir,
+      wlFlagFilter: v052.wlFlagFilter
+    }));
+  }
+
+  function baseFromInst(instId) {
+    return String(instId || "").split("-")[0].toUpperCase();
+  }
+
+  function normalizeTvSymbol(raw, defaultMarket) {
+    let s = String(raw || "").trim().toUpperCase();
+    if (!s) return null;
+    if (s.includes(":")) s = s.split(":").pop();
+    if (s.includes("-USDT-SWAP") || s.includes("-USDC-SWAP") || s.includes("-USDT") || s.includes("-USDC")) {
+      return s;
+    }
+    const isPerp = s.endsWith(".P") || s.endsWith("PERP") || defaultMarket === "SWAP";
+    s = s.replace(/\.P$/, "").replace(/PERP$/, "");
+    let quote = "USDT";
+    if (s.endsWith("USDC")) { quote = "USDC"; s = s.slice(0, -4); }
+    else if (s.endsWith("USDT")) { quote = "USDT"; s = s.slice(0, -4); }
+    else if (s.endsWith("USD")) { quote = "USDT"; s = s.slice(0, -3); }
+    if (!s) return null;
+    return isPerp ? `${s}-${quote}-SWAP` : `${s}-${quote}`;
+  }
+
+  function fmtCompactUsd(n) {
+    if (!Number.isFinite(n) || n <= 0) return "—";
+    if (n >= 1e9) return (n / 1e9).toFixed(2).replace(".", ",") + " Md$";
+    if (n >= 1e6) return (n / 1e6).toFixed(1).replace(".", ",") + " M$";
+    if (n >= 1e3) return (n / 1e3).toFixed(0) + " k$";
+    return n.toFixed(0) + " $";
+  }
+
+  function fmtPctSigned(n, dec) {
+    if (!Number.isFinite(n)) return "—";
+    const d = dec ?? 2;
+    return (n >= 0 ? "+" : "") + n.toFixed(d).replace(".", ",") + "%";
+  }
+
+  async function loadWatchlistsJson() {
+    const fallback = {
+      source: "TradingView",
+      defaultListId: "principale",
+      lists: [
+        {
+          id: "principale",
+          name: "Liste principale",
+          market: "SWAP",
+          symbols: ["BTC-USDT-SWAP", "ETH-USDT-SWAP", "SOL-USDT-SWAP", "ENA-USDT-SWAP", "XRP-USDT-SWAP", "BNB-USDT-SWAP", "SUI-USDT-SWAP", "DOGE-USDT-SWAP"]
+        }
+      ]
+    };
+    try {
+      const res = await fetch("watchlists_tv.json?v=0.5.2", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      if (data && Array.isArray(data.lists) && data.lists.length) {
+        v052.watchlists = data;
+      } else {
+        v052.watchlists = fallback;
+      }
+    } catch (_) {
+      v052.watchlists = fallback;
+    }
+    const ids = v052.watchlists.lists.map(l => l.id);
+    if (!ids.includes(v052.activeListId)) {
+      v052.activeListId = v052.watchlists.defaultListId || ids[0];
+    }
+    renderWatchlistTabs();
+  }
+
+  function getAllWatchlistSymbols() {
+    const set = new Set();
+    if (!v052.watchlists) return set;
+    for (const l of v052.watchlists.lists) {
+      for (const raw of (l.symbols || [])) {
+        const norm = normalizeTvSymbol(raw, l.market || "SWAP");
+        if (norm) set.add(norm);
+      }
+    }
+    return set;
+  }
+
+  const TRADFI_FALLBACK_DENY = new Set([
+    "NVDA", "TSLA", "MSTR", "CRCL", "QQQ", "TQQQ", "SOXL", "SOXS", "SNDK",
+    "SKHYNIX", "SKHY", "SPCX", "ANTHROPIC", "ANTHROP", "KORU", "MU", "GOOGL",
+    "AMD", "AAPL", "MSFT", "AMZN", "META", "NFLX", "COIN", "XAU", "XAG", "CL", "SNXX", "O"
+  ]);
+
+  async function ensureCryptoSwapSet() {
+    if (v052.cryptoSwapIds) return v052.cryptoSwapIds;
+    try {
+      const res = await fetch(`${OKX_REST}/public/instruments?instType=SWAP`);
+      const json = await res.json();
+      if (json.code === "0" && Array.isArray(json.data) && json.data.length) {
+        const set = new Set();
+        for (const d of json.data) {
+          if (d.instCategory === "1" && d.instId) set.add(d.instId);
+        }
+        if (set.size > 50) {
+          v052.cryptoSwapIds = set;
+          return set;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function fetchOkxAllTickers(market) {
+    const mkt = market === "SPOT" ? "SPOT" : "SWAP";
+    const [res, cryptoSwapSet] = await Promise.all([
+      fetch(`${OKX_REST}/market/tickers?instType=${mkt}`),
+      mkt === "SWAP" ? ensureCryptoSwapSet() : Promise.resolve(null)
+    ]);
+    const json = await res.json();
+    if (json.code !== "0" || !Array.isArray(json.data)) return [];
+
+    // Prefer USDT over USDC per base currency; pure OKX cryptos only (instCategory === "1" on SWAP)
+    const byBase = new Map();
+    for (const t of json.data) {
+      const instId = t.instId || "";
+      const parts = instId.split("-");
+      if (mkt === "SWAP" && (parts.length !== 3 || parts[2] !== "SWAP")) continue;
+      if (mkt === "SPOT" && parts.length !== 2) continue;
+      const base = parts[0];
+      const quote = parts[1];
+      if (quote !== "USDT" && quote !== "USDC") continue;
+      if (STABLE_BASES.has(base)) continue;
+      if (mkt === "SWAP") {
+        if (cryptoSwapSet) {
+          if (!cryptoSwapSet.has(instId)) continue;
+        } else if (TRADFI_FALLBACK_DENY.has(base)) {
+          continue;
+        }
+      } else if (TRADFI_FALLBACK_DENY.has(base)) {
+        continue;
+      }
+
+      const last = Number(t.last);
+      const open24h = Number(t.open24h);
+      const high24h = Number(t.high24h);
+      const low24h = Number(t.low24h);
+      if (!Number.isFinite(last) || last <= 0) continue;
+
+      const chg24h = (Number.isFinite(open24h) && open24h > 0) ? ((last - open24h) / open24h) * 100 : 0;
+      const volCcy = Number(t.volCcy24h) || 0;
+      // OKX SWAP volCcy24h is in base currency; OKX SPOT volCcy24h is in quote (USDT/USDC)
+      const volUsd = mkt === "SWAP" ? volCcy * last : volCcy;
+      const distHighPct = (Number.isFinite(high24h) && high24h > 0) ? ((last - high24h) / high24h) * 100 : null;
+      const distLowPct = (Number.isFinite(low24h) && low24h > 0) ? ((last - low24h) / low24h) * 100 : null;
+      const distHB = (distHighPct !== null && distLowPct !== null)
+        ? Math.min(Math.abs(distHighPct), Math.abs(distLowPct))
+        : null;
+
+      const item = {
+        instId,
+        base,
+        quote,
+        market: mkt,
+        last,
+        open24h,
+        high24h,
+        low24h,
+        chg24h,
+        volUsd,
+        distHighPct,
+        distLowPct,
+        distHB
+      };
+
+      const existing = byBase.get(base);
+      if (!existing || (existing.quote === "USDC" && quote === "USDT")) {
+        byBase.set(base, item);
+      }
+    }
+
+    const list = Array.from(byBase.values()).sort((a, b) => b.volUsd - a.volUsd);
+    v052.tickers[mkt] = list;
+    v052.tickersUpdatedAt[mkt] = Date.now();
+    for (const item of list) v052.tickerMap.set(item.instId, item);
+    const btc = byBase.get("BTC");
+    if (btc) v052.btcChg24h[mkt] = btc.chg24h;
+    return list;
+  }
+
+  function analyze1DCache(instId, candles1D) {
+    if (!Array.isArray(candles1D) || candles1D.length < 3) return null;
+    const lastPx = candles1D[candles1D.length - 1].close;
+    const refIdx = Math.max(0, candles1D.length - 8);
+    const refPx = candles1D[refIdx].close;
+    const ret7d = refPx > 0 ? ((lastPx - refPx) / refPx) * 100 : null;
+    const sweep = computeDailySweep(candles1D, lastPx);
+    const wick = computeMedianWick(candles1D, lastPx, "1D");
+    const entry = { ts: Date.now(), ret7d, sweep, wick };
+    v052.candle1DCache.set(instId, entry);
+    if (baseFromInst(instId) === "BTC" && Number.isFinite(ret7d)) {
+      v052.btcRet7d = ret7d;
+    }
+    return entry;
+  }
+
+  window.__prismIngestActiveAsset = function (instId, candles1D, fr) {
+    if (candles1D && candles1D.length) analyze1DCache(instId, candles1D);
+    if (fr && fr.fundingRate !== undefined) {
+      v052.fundingCache.set(instId, { ts: Date.now(), ratePct: Number(fr.fundingRate) * 100 });
+    }
+    renderActiveWatch();
+    renderWatchlistRows();
+  };
+
+  async function enrichWatchlistSymbols(instIds) {
+    if (v052.enrichInFlight || !instIds.length) return;
+    v052.enrichInFlight = true;
+    const now = Date.now();
+    const targets = ["BTC-USDT-SWAP", ...instIds].filter((v, i, a) => a.indexOf(v) === i);
+    const need1D = targets.filter(id => {
+      const c = v052.candle1DCache.get(id);
+      return !c || (now - c.ts) > 600000;
+    }).slice(0, 18);
+    const needFund = targets.filter(id => {
+      if (!id.endsWith("-SWAP")) return false;
+      const c = v052.fundingCache.get(id);
+      return !c || (now - c.ts) > 300000;
+    }).slice(0, 18);
+
+    const runPool = async (items, fn, conc) => {
+      let idx = 0;
+      const workers = Array.from({ length: Math.min(conc, items.length) }, async () => {
+        while (idx < items.length) {
+          const id = items[idx++];
+          try { await fn(id); } catch (_) {}
+        }
+      });
+      await Promise.all(workers);
+    };
+
+    try {
+      if (instIds.some(id => !id.endsWith("-SWAP")) && !(v052.tickers && v052.tickers.SPOT && v052.tickers.SPOT.length)) {
+        try { await fetchOkxAllTickers("SPOT"); renderWatchlistRows(); } catch (_) {}
+      }
+      await runPool(needFund, async (id) => {
+        const fr = await fetchOkxFunding(id);
+        if (fr && fr.fundingRate !== undefined) {
+          v052.fundingCache.set(id, { ts: Date.now(), ratePct: Number(fr.fundingRate) * 100 });
+        }
+      }, 3);
+      renderWatchlistRows();
+
+      await runPool(need1D, async (id) => {
+        const res = await fetch(`${OKX_REST}/market/candles?instId=${encodeURIComponent(id)}&bar=1D&limit=12`);
+        const json = await res.json();
+        if (json.code === "0" && Array.isArray(json.data) && json.data.length >= 3) {
+          const candles = json.data.map(r => ({
+            time: Math.floor(Number(r[0]) / 1000),
+            open: Number(r[1]),
+            high: Number(r[2]),
+            low: Number(r[3]),
+            close: Number(r[4]),
+            volume: Number(r[5])
+          })).reverse();
+          analyze1DCache(id, candles);
+        }
+      }, 3);
+      renderWatchlistRows();
+    } finally {
+      v052.enrichInFlight = false;
+    }
+  }
+
+  function renderWatchlistTabs() {
+    const wrap = document.getElementById("tvListTabs");
+    if (!wrap || !v052.watchlists) return;
+    wrap.innerHTML = "";
+    for (const l of v052.watchlists.lists) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "wl-list-pill" + (l.id === v052.activeListId ? " active" : "");
+      btn.textContent = l.name;
+      btn.addEventListener("click", () => {
+        v052.activeListId = l.id;
+        saveWlPrefs();
+        renderWatchlistTabs();
+        renderWatchlistRows();
+        const syms = getCurrentListSymbols();
+        enrichWatchlistSymbols(syms);
+      });
+      wrap.appendChild(btn);
+    }
+  }
+
+  function getCurrentListSymbols() {
+    if (!v052.watchlists) return [];
+    const listObj = v052.watchlists.lists.find(l => l.id === v052.activeListId) || v052.watchlists.lists[0];
+    if (!listObj) return [];
+    return (listObj.symbols || []).map(s => normalizeTvSymbol(s, listObj.market || "SWAP")).filter(Boolean);
+  }
+
+  function openQuickLevelForm(instId) {
+    const form = document.getElementById("awQuickForm");
+    const symEl = document.getElementById("awQuickSymbol");
+    const inp = document.getElementById("awQuickLevel");
+    if (!form || !symEl || !inp) return;
+    form.dataset.instId = instId;
+    symEl.textContent = baseFromInst(instId);
+    const existing = getWatchLevels()[instId];
+    inp.value = existing && existing.level ? String(existing.level) : "";
+    form.classList.remove("hidden");
+    inp.focus();
+  }
+
+  function renderActiveWatch() {
+    const box = document.getElementById("activeWatchList");
+    const countEl = document.getElementById("activeWatchCount");
+    if (!box) return;
+    const flags = getFlags();
+    const levels = getWatchLevels();
+    const allIds = Array.from(new Set([...Object.keys(flags), ...Object.keys(levels)]));
+    if (countEl) countEl.textContent = String(allIds.length);
+
+    if (!allIds.length) {
+      box.innerHTML = '<p class="empty-msg">Épingle un drapeau couleur ou saisis un niveau de surveillance pour suivre la distance en % en temps réel.</p>';
+      return;
+    }
+
+    box.innerHTML = "";
+    const colorOrder = { red: 1, orange: 2, green: 3 };
+    allIds.sort((a, b) => (colorOrder[flags[a]] || 9) - (colorOrder[flags[b]] || 9) || a.localeCompare(b));
+
+    for (const instId of allIds) {
+      const tk = v052.tickerMap.get(instId);
+      const px = tk ? tk.last : (state.instId === instId && state.ticker ? Number(state.ticker.last) : null);
+      const lvlObj = levels[instId];
+      const flag = flags[instId] || null;
+
+      const row = document.createElement("div");
+      row.className = "aw-row";
+      row.addEventListener("click", () => {
+        setMainView("chart");
+        loadAssetAndTimeframe(instId, state.tf);
+      });
+
+      const left = document.createElement("div");
+      left.className = "aw-left";
+
+      const fBtn = document.createElement("button");
+      fBtn.type = "button";
+      fBtn.className = "flag-btn";
+      fBtn.title = "Changer de drapeau";
+      fBtn.innerHTML = `<span class="fdot ${flag || "none"}"></span>`;
+      fBtn.addEventListener("click", (e) => { e.stopPropagation(); cycleFlag(instId); });
+
+      const sym = document.createElement("span");
+      sym.className = "aw-sym";
+      sym.textContent = baseFromInst(instId);
+
+      const pxSpan = document.createElement("span");
+      pxSpan.className = "aw-px";
+      pxSpan.textContent = px ? fmtPx(px) : "—";
+
+      left.append(fBtn, sym, pxSpan);
+
+      const right = document.createElement("div");
+      right.className = "aw-right";
+
+      if (lvlObj && Number.isFinite(lvlObj.level)) {
+        const lvlPill = document.createElement("button");
+        lvlPill.type = "button";
+        lvlPill.className = "aw-lvl-pill";
+        lvlPill.title = "Modifier le niveau manuel";
+        lvlPill.textContent = "Niv " + fmtPx(lvlObj.level);
+        lvlPill.addEventListener("click", (e) => { e.stopPropagation(); openQuickLevelForm(instId); });
+
+        const distSpan = document.createElement("span");
+        if (px && px > 0) {
+          const distPct = ((lvlObj.level - px) / px) * 100;
+          distSpan.className = "aw-dist " + (Math.abs(distPct) <= 1 ? "near" : distPct >= 0 ? "up" : "down");
+          distSpan.textContent = fmtPctSigned(distPct, 2);
+          distSpan.title = "Distance du prix actuel au niveau saisi";
+        } else {
+          distSpan.className = "aw-dist";
+          distSpan.textContent = "—";
+        }
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "aw-del";
+        delBtn.title = "Retirer ce niveau";
+        delBtn.textContent = "✕";
+        delBtn.addEventListener("click", (e) => { e.stopPropagation(); setWatchLevel(instId, null); });
+
+        right.append(lvlPill, distSpan, delBtn);
+      } else {
+        const addLvlBtn = document.createElement("button");
+        addLvlBtn.type = "button";
+        addLvlBtn.className = "btn-mini";
+        addLvlBtn.textContent = "+ Niveau";
+        addLvlBtn.addEventListener("click", (e) => { e.stopPropagation(); openQuickLevelForm(instId); });
+        right.append(addLvlBtn);
+      }
+
+      row.append(left, right);
+      box.appendChild(row);
+    }
+  }
+
+  function renderWatchlistRows() {
+    const container = document.getElementById("wlRows");
+    if (!container) return;
+    const symbols = getCurrentListSymbols();
+    if (!symbols.length) {
+      container.innerHTML = '<p class="empty-msg">Liste vide.</p>';
+      return;
+    }
+
+    const flags = getFlags();
+    const levels = getWatchLevels();
+    const q = v052.wlSearch.trim().toUpperCase();
+
+    let rows = symbols.map(instId => {
+      const tk = v052.tickerMap.get(instId);
+      const isSpot = !instId.endsWith("-SWAP");
+      const mkt = isSpot ? "SPOT" : "SWAP";
+      const base = baseFromInst(instId);
+      const chg24h = tk ? tk.chg24h : null;
+      const btcChg = v052.btcChg24h[mkt];
+      const rs24 = (base !== "BTC" && Number.isFinite(chg24h) && Number.isFinite(btcChg)) ? (chg24h - btcChg) : null;
+      const c1d = v052.candle1DCache.get(instId);
+      const rs7d = (base !== "BTC" && c1d && Number.isFinite(c1d.ret7d) && Number.isFinite(v052.btcRet7d))
+        ? (c1d.ret7d - v052.btcRet7d)
+        : null;
+      const fundObj = v052.fundingCache.get(instId);
+      const fundingPct = fundObj ? fundObj.ratePct : null;
+
+      return {
+        instId,
+        base,
+        mkt,
+        flag: flags[instId] || null,
+        hasLevel: Boolean(levels[instId]),
+        last: tk ? tk.last : null,
+        chg24h,
+        volUsd: tk ? tk.volUsd : null,
+        distHighPct: tk ? tk.distHighPct : null,
+        distLowPct: tk ? tk.distLowPct : null,
+        distHB: tk ? tk.distHB : null,
+        fundingPct,
+        rs24,
+        rs7d,
+        sweep: c1d ? c1d.sweep : null,
+        wick: c1d ? c1d.wick : null
+      };
+    });
+
+    if (q) rows = rows.filter(r => r.base.includes(q) || r.instId.includes(q));
+    if (v052.wlFlagFilter !== "all") rows = rows.filter(r => r.flag === v052.wlFlagFilter);
+
+    const dir = v052.wlSortDir === "asc" ? 1 : -1;
+    const key = v052.wlSortKey;
+    rows.sort((a, b) => {
+      const av = key === "funding" ? a.fundingPct : a[key];
+      const bv = key === "funding" ? b.fundingPct : b[key];
+      const aOk = Number.isFinite(av);
+      const bOk = Number.isFinite(bv);
+      if (!aOk && !bOk) return a.base.localeCompare(b.base);
+      if (!aOk) return 1;
+      if (!bOk) return -1;
+      return (av - bv) * dir;
+    });
+
+    if (!rows.length) {
+      container.innerHTML = '<p class="empty-msg">Aucun actif ne correspond au filtre.</p>';
+      return;
+    }
+
+    container.innerHTML = "";
+    for (const r of rows) {
+      const el = document.createElement("div");
+      el.className = "wl-row" + (r.instId === state.instId ? " active-asset" : "");
+      el.addEventListener("click", () => {
+        setMainView("chart");
+        loadAssetAndTimeframe(r.instId, state.tf);
+      });
+
+      const top = document.createElement("div");
+      top.className = "wl-row-top";
+
+      const idDiv = document.createElement("div");
+      idDiv.className = "wl-row-id";
+
+      const fBtn = document.createElement("button");
+      fBtn.type = "button";
+      fBtn.className = "flag-btn";
+      fBtn.title = "Drapeau couleur (clic pour changer)";
+      fBtn.innerHTML = `<span class="fdot ${r.flag || "none"}"></span>`;
+      fBtn.addEventListener("click", (e) => { e.stopPropagation(); cycleFlag(r.instId); });
+
+      const symSpan = document.createElement("span");
+      symSpan.className = "wl-sym";
+      symSpan.textContent = r.base;
+
+      const mktSpan = document.createElement("span");
+      mktSpan.className = "wl-mkt";
+      mktSpan.textContent = r.mkt === "SWAP" ? "Perp" : "Spot";
+
+      const tgtBtn = document.createElement("button");
+      tgtBtn.type = "button";
+      tgtBtn.className = "wl-target-btn" + (r.hasLevel ? " has-lvl" : "");
+      tgtBtn.title = "Définir un niveau de surveillance active";
+      tgtBtn.textContent = "🎯";
+      tgtBtn.addEventListener("click", (e) => { e.stopPropagation(); openQuickLevelForm(r.instId); });
+
+      idDiv.append(fBtn, symSpan, mktSpan, tgtBtn);
+
+      const pxDiv = document.createElement("div");
+      pxDiv.className = "wl-row-px";
+      const pxS = document.createElement("span");
+      pxS.className = "wl-price";
+      pxS.textContent = r.last ? fmtPx(r.last) : "—";
+      const chgS = document.createElement("span");
+      chgS.className = "wl-chg " + (Number.isFinite(r.chg24h) ? (r.chg24h >= 0 ? "up" : "down") : "");
+      chgS.textContent = fmtPctSigned(r.chg24h, 2);
+      pxDiv.append(pxS, chgS);
+
+      top.append(idDiv, pxDiv);
+
+      const meta = document.createElement("div");
+      meta.className = "wl-row-meta";
+
+      const badges = document.createElement("div");
+      badges.className = "wl-badges";
+
+      if (r.base !== "BTC" && Number.isFinite(r.rs24)) {
+        const rsB = document.createElement("span");
+        rsB.className = "wl-rs-badge " + (r.rs24 >= 0 ? "up" : "down");
+        const rs7Txt = Number.isFinite(r.rs7d) ? ` · 7j ${fmtPctSigned(r.rs7d, 1)}` : "";
+        rsB.textContent = `vs BTC ${fmtPctSigned(r.rs24, 1)}${rs7Txt}`;
+        rsB.title = "Force relative face au Bitcoin (24h et 7j)";
+        badges.appendChild(rsB);
+      }
+
+      if (Number.isFinite(r.fundingPct) && Math.abs(r.fundingPct) >= 0.03) {
+        const fb = document.createElement("span");
+        fb.className = "wl-ctx-badge fund";
+        fb.textContent = (r.fundingPct >= 0 ? "F+ " : "F- ") + fmtPctSigned(r.fundingPct, 3);
+        fb.title = "Funding extrême (|funding| ≥ 0,03 %)";
+        badges.appendChild(fb);
+      }
+
+      if (r.sweep) {
+        const sb = document.createElement("span");
+        sb.className = "wl-ctx-badge " + (r.sweep.type === "bull" ? "sweep-bull" : "sweep-bear");
+        sb.textContent = r.sweep.type === "bull" ? "Sweep 1D ▲" : "Sweep 1D ▼";
+        sb.title = "Prise de stop journalière détectée sur les 5 dernières bougies 1D";
+        badges.appendChild(sb);
+      }
+
+      if (r.wick) {
+        const wb = document.createElement("span");
+        wb.className = "wl-ctx-badge wick";
+        wb.textContent = r.wick.side === "lower" ? "Mèche 1D ▼" : "Mèche 1D ▲";
+        wb.title = `Mèche médiane 1D (${r.wick.wickPct} %) · milieu ${fmtPx(r.wick.mid)}`;
+        badges.appendChild(wb);
+      }
+
+      const stats = document.createElement("div");
+      stats.className = "wl-row-stats";
+      const statParts = [];
+      if (Number.isFinite(r.volUsd)) statParts.push("V " + fmtCompactUsd(r.volUsd));
+      if (Number.isFinite(r.fundingPct)) statParts.push("F " + fmtPctSigned(r.fundingPct, 3));
+      if (Number.isFinite(r.distHighPct) && Number.isFinite(r.distLowPct)) {
+        const nearerHigh = Math.abs(r.distHighPct) <= Math.abs(r.distLowPct);
+        statParts.push(nearerHigh ? ("H " + fmtPctSigned(r.distHighPct, 1)) : ("B " + fmtPctSigned(r.distLowPct, 1)));
+      }
+      stats.textContent = statParts.join(" · ");
+
+      meta.append(badges, stats);
+      el.append(top, meta);
+      container.appendChild(el);
+    }
+  }
+
+  // =========================================================================
+  // BULLES OKX ENGINE (Crypto Bubbles style: Dark Glass + Neon Rim + Logos + Multi-UT)
+  // =========================================================================
+  // Logos OKX verifies (HTTP 200) le 19/12/2026 : aucun appel vers une icone absente
+  const OKX_ICON_OK = new Set("0G 1INCH 2Z A AAOI AAPL AAVE ACH ACT ACU ADA ADBE AEHR AERO AEVO AGLD AIXBT ALAB ALGO ALLO AMAT AMD AMZN ANIME ANTHROPIC APE API3 APLD APP APR APT AR ARB ARG ARKM ARM ARX ASML ASP ASTER ASTR ASTS AT ATH ATOM AUCTION AUDM AVAX AVGO AVNT AXS AXTI AZTEC BABY BABYDOGE BANANA BAND BARD BASED BAT BB BCH BE BEAT BERA BETH BICO BIGTIME BILL BIO BLEND BLUR BMNR BNB BNT BOME BONK BOT BRETT BREV BRKB BRL1 BSB BSP BTC BX BZ CAP CARDS CAT CATI CBRS CC CELO CELR CETUS CFG CFX CGNX CHIP CHZ CIEN CITY CL COAI COHR COIN COMP CORE COST CRCL CRDO CRM CRO CRV CRWD CRWV CSCO CSPR CTC CVC CVX CXMT DASH DEGEN DELL DGB DKNG DNA DOGE DOGS DOOD DOS DOT DRAM DYDX EDEN EDGE EGLD EIGEN ENA ENJ ENS ENSO ESP ETC ETH ETHFI ETHW EURC EWJ EWT EWY EWZ F FARTCOIN FET FIL FLNC FLOKI FLOW FLR FLUID FLY FOGO FWDI G GALA GALFT GAS GEV GIGGLE GLM GLW GME GMT GMX GOAT GOOGL GPS GRASS GRT GRVT H HBAR HIMS HMSTR HOME HOOD HPE HUMA HYPE HYUNDAI IBM ICP ID ILV IMX INFQ INIT INJ INTC INTW IOST IOTA IREN IRYS ISRG IWM JCT JELLYJELLY JITOSOL JNJ JOE JP225 JTO JUP KAIA KAITO KAT KGEN KIOXIA KITE KLAC KMNO KNC KO KORU KR200 KSM LA LAB LAT LAYER LDO LEO LIGHT LINEA LINK LIT LITE LLY LPT LQTY LRC LRCX LSK LTC LUNA LUNR LYTE MAGIC MANA MASK ME MEGA MEME MENGO MERL MET META METIS MEW MINA MINIMAX MMT MON MOODENG MOONSHOT MORPHO MOVE MRVL MSFT MSTR MU MUBARAK MUU MVLL NBIS NEAR NEIRO NEO NES NET NFLX NFT NG NIGHT NMR NOK NOT NOW NVDA O OFC OKB OKSOL OKTA OL OMI ON ONDO ONDS ONE ONT OP OPENAI OPG OPN ORBS ORCL ORDER ORDI OSCR OUST PANW PARTI PAXG PENDLE PENG PENGU PEOPLE PEPE PHA PI PIEVERSE PIPPIN PIXEL PLTR PLUME PNUT POET POL POPCAT POPMART POR PROMPT PROS PROVE PUMP PYTH PYUSD QCOM QNT QQQ QTUM RAM RAVE RAY RDDT RDW RE RECALL RENDER RESOLV RIOT RIVER RIVN RKLB RLS RLUSD ROBO ROK RON RPL RSR S SAFE SAHARA SAMSUNG SAND SAPIEN SATS SCR SEI SENT SHAZ SHELL SHIB SHLD SHOP SIGN SIMO SKDD SKHY SKHYNIX SKL SKUU SKY SLP SMCI SMH SNDK SNOW SNT SNX SNXX SOFTBANK SOL SONIC SONY SOON SOPH SOXL SOXS SPACE SPCX SPK SPURS SPX SPY SQQQ SSV STABLE STETH STRC STRK STX SUI SUSHI SWFTC SYRUP T TAO TER THETA TIA TMF TNSR TOSHI TQQQ TRA TRB TRIA TRUMP TRUST TRUTH TRX TSEM TSLA TSM TTMI TTWO TURBO TWLO UB UMA UNH UNI UNITREE UP URNM USAR USAT USD1 USDC USDG USDS USDT USELESS USO UVXY VANA VELO VINE VIRTUAL VRT VVV W WAL WAXP WCT WDC WEN WET WIF WIN WLD WLFI WOO XAAOI XAAPL XADBE XAG XALAB XAMAT XAMD XAMZN XAPLD XAPP XARM XASML XASTS XAU XAUT XAVGO XBE XBI XBMNR XBOT XBSP XBX XCBRS XCH XCIEN XCOHR XCOIN XCRCL XCRM XCRWD XCRWV XCSCO XCU XDELL XDKNG XEWY XGEV XGLW XGME XGOOGL XHIMS XHOOD XHPE XIAOMI XIBM XINTC XIREN XISRG XIWM XJNJ XKLAC XKO XLE XLITE XLLY XLM XLRCX XMETA XMRVL XMSFT XMSTR XMU XNBIS XNFLX XNOW XNVDA XOKTA XON XONDS XORCL XPD XPL XPLTR XPOPMART XPT XQCOM XQQQ XRDDT XRIVN XRKLB XROK XRP XSHAZ XSKHY XSMCI XSMH XSNDK XSNOW XSOXL XSPCX XSPY XSTRC XTER XTQQQ XTSLA XTSM XTTWO XTWLO XTZ XUNH XUSAR XVRT XWDC XWEN XXIAOMI XXLE XZM YB YFI YGG ZAMA ZBCN ZBT ZEC ZEN ZENT ZETA ZHIPU ZIL ZK ZKP ZM ZORA ZRO ZRX".split(" "));
+
+  function getCryptoIconUrl(base) {
+    return `https://static.okx.com/cdn/oksupport/asset/currency/icon/${String(base || "").toLowerCase()}.png`;
+  }
+
+  function scheduleIconRedraw() {
+    if (v052.iconRedrawScheduled || v052.view !== "bubbles" || v052.bubbles.mode !== "bubbles") return;
+    v052.iconRedrawScheduled = true;
+    requestAnimationFrame(() => {
+      v052.iconRedrawScheduled = false;
+      if (v052.view === "bubbles" && v052.bubbles.mode === "bubbles") drawBubblesFrame();
+    });
+  }
+
+  function getCachedCryptoIcon(base) {
+    const key = String(base || "").toUpperCase();
+    let entry = v052.iconCache.get(key);
+    if (entry) return entry;
+    if (!OKX_ICON_OK.has(key)) {
+      entry = { img: null, status: "err" };
+      v052.iconCache.set(key, entry);
+      return entry;
+    }
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    entry = { img, status: "loading" };
+    v052.iconCache.set(key, entry);
+    img.onload = () => { entry.status = "ok"; scheduleIconRedraw(); };
+    img.onerror = () => { entry.status = "err"; };
+    img.src = getCryptoIconUrl(key);
+    return entry;
+  }
+
+  function getBubbleChg(item) {
+    const tf = v052.bubbles.tf;
+    if (tf === "1D") return item.chg24h;
+    const cached = v052.tfChgCache.get(tf + ":" + item.instId);
+    if (cached && Number.isFinite(cached.chg)) return cached.chg;
+    return item.chg24h;
+  }
+
+  function showBubbleToast(msg) {
+    const el = document.getElementById("bubblesToast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    if (v052.bubbles.toastTimer) clearTimeout(v052.bubbles.toastTimer);
+    v052.bubbles.toastTimer = setTimeout(() => el.classList.add("hidden"), 1700);
+  }
+
+  function getBtcBubbleChg() {
+    const mkt = v052.bubbles.market;
+    const btcInst = mkt === "SPOT" ? "BTC-USDT" : "BTC-USDT-SWAP";
+    const btcItem = v052.tickerMap.get(btcInst);
+    if (btcItem) return getBubbleChg(btcItem);
+    return v052.btcChg24h[mkt] || 0;
+  }
+
+  function getBubbleMetric(item) {
+    const mode = v052.bubbles.sizeBy;
+    const rawChg = getBubbleChg(item);
+    if (mode === "vsbtc") {
+      const btcChg = getBtcBubbleChg();
+      const rel = item.base === "BTC" ? 0 : (rawChg - btcChg);
+      return { value: rel, rawChg, kind: "vsbtc", ready: true };
+    }
+    if (mode === "picvol") {
+      const c = v052.volRatioCache.get(item.instId);
+      const ok = c && Number.isFinite(c.ratio);
+      return { value: ok ? c.ratio : 0, rawChg: item.chg24h, kind: "picvol", ready: ok };
+    }
+    if (mode === "funding") {
+      const f = v052.fundingCache.get(item.instId);
+      const val = f && Number.isFinite(f.ratePct) ? f.ratePct : null;
+      return { value: val ?? 0, rawChg, kind: "funding", ready: val !== null };
+    }
+    return { value: rawChg, rawChg, kind: mode, ready: true };
+  }
+
+  async function loadVolRatioForItems(items) {
+    if (!items.length) return;
+    const token = ++v052.volRatioToken;
+    const now = Date.now();
+    const needed = items.slice(0, 100).filter(it => {
+      const c = v052.volRatioCache.get(it.instId);
+      return !c || (now - c.ts) > 600000;
+    });
+    if (!needed.length) return;
+    let idx = 0, done = 0;
+    const workers = Array.from({ length: Math.min(5, needed.length) }, async () => {
+      while (idx < needed.length) {
+        if (v052.volRatioToken !== token || v052.view !== "bubbles") return;
+        const it = needed[idx++];
+        try {
+          const res = await fetch(`${OKX_REST}/market/candles?instId=${encodeURIComponent(it.instId)}&bar=1D&limit=8`);
+          const json = await res.json();
+          if (json.code === "0" && Array.isArray(json.data) && json.data.length >= 4) {
+            const prev = json.data.slice(1, 8).map(r => Number(r[7])).filter(v => Number.isFinite(v) && v > 0);
+            const avg = prev.length ? prev.reduce((s, v) => s + v, 0) / prev.length : 0;
+            const ratio = avg > 0 && it.volUsd > 0 ? it.volUsd / avg : null;
+            v052.volRatioCache.set(it.instId, { ts: Date.now(), ratio, avg7: avg });
+          }
+        } catch (_) {}
+        done++;
+        if (done % 12 === 0 && v052.volRatioToken === token && v052.view === "bubbles") renderBubblesOrTable();
+      }
+    });
+    await Promise.all(workers);
+    if (v052.volRatioToken === token && v052.view === "bubbles") renderBubblesOrTable();
+  }
+
+  async function loadFundingForBubbleItems(items) {
+    if (v052.bubbles.market !== "SWAP" || !items.length) return;
+    const token = ++v052.bubbles.fundingLoadToken;
+    const now = Date.now();
+    const slice = items.slice(0, 100);
+    const needed = slice.filter(it => {
+      if (!it.instId.endsWith("-SWAP")) return false;
+      const c = v052.fundingCache.get(it.instId);
+      return !c || (now - c.ts) > 300000;
+    });
+    if (!needed.length) return;
+
+    let idx = 0;
+    let done = 0;
+    const workers = Array.from({ length: Math.min(5, needed.length) }, async () => {
+      while (idx < needed.length) {
+        if (v052.bubbles.fundingLoadToken !== token || v052.view !== "bubbles") return;
+        const it = needed[idx++];
+        try {
+          const fr = await fetchOkxFunding(it.instId);
+          if (fr && fr.fundingRate !== undefined) {
+            v052.fundingCache.set(it.instId, { ts: Date.now(), ratePct: Number(fr.fundingRate) * 100 });
+          }
+        } catch (_) {}
+        done++;
+        if (done % 12 === 0 && v052.bubbles.fundingLoadToken === token && v052.view === "bubbles") {
+          renderBubblesOrTable();
+        }
+      }
+    });
+    await Promise.all(workers);
+    if (v052.bubbles.fundingLoadToken === token && v052.view === "bubbles") {
+      renderBubblesOrTable();
+    }
+  }
+
+  async function loadMultiTfChangesForItems(items, tf) {
+    if (tf === "1D" || !items.length) return;
+    const token = ++v052.tfLoadToken;
+    const ttl = (tf === "1W" || tf === "1M") ? 300000 : 60000;
+    const now = Date.now();
+    // Cap at 100 items on non-1D TFs to remain polite to OKX public rate limits
+    const slice = items.slice(0, 100);
+    const needed = slice.filter(it => {
+      const c = v052.tfChgCache.get(tf + ":" + it.instId);
+      return !c || (now - c.ts) > ttl;
+    });
+    if (!needed.length) return;
+
+    let idx = 0;
+    let completed = 0;
+    const workers = Array.from({ length: Math.min(5, needed.length) }, async () => {
+      while (idx < needed.length) {
+        if (v052.tfLoadToken !== token || v052.view !== "bubbles") return;
+        const it = needed[idx++];
+        try {
+          const res = await fetch(`${OKX_REST}/market/candles?instId=${encodeURIComponent(it.instId)}&bar=${encodeURIComponent(tf)}&limit=2`);
+          const json = await res.json();
+          if (json.code === "0" && Array.isArray(json.data) && json.data.length) {
+            const c0 = json.data[0];
+            const openPx = Number(c0[1]);
+            const closePx = Number(c0[4]);
+            if (Number.isFinite(openPx) && openPx > 0 && Number.isFinite(closePx)) {
+              const chg = ((closePx - openPx) / openPx) * 100;
+              v052.tfChgCache.set(tf + ":" + it.instId, { ts: Date.now(), chg });
+            }
+          }
+        } catch (_) {}
+        completed++;
+        if (completed % 12 === 0 && v052.tfLoadToken === token && v052.view === "bubbles") {
+          renderBubblesOrTable();
+        }
+      }
+    });
+    await Promise.all(workers);
+    if (v052.tfLoadToken === token && v052.view === "bubbles") {
+      renderBubblesOrTable();
+    }
+  }
+
+  function getFilteredBubbleItems() {
+    const b = v052.bubbles;
+    let all = v052.tickers[b.market] || [];
+    if (b.liquidOnly) all = all.filter(it => it.volUsd >= 10000000);
+    let items = all;
+
+    if (b.scope === "top50") {
+      items = all.slice(0, 50);
+    } else if (b.scope === "top100") {
+      items = all.slice(0, 100);
+    } else if (b.scope === "lists") {
+      const wlBases = new Set(Array.from(getAllWatchlistSymbols()).map(baseFromInst));
+      items = all.filter(it => wlBases.has(it.base));
+    } else if (b.scope === "flags") {
+      const flags = getFlags();
+      const flaggedBases = new Set(Object.keys(flags).map(baseFromInst));
+      items = all.filter(it => Boolean(flags[it.instId]) || flaggedBases.has(it.base));
+    }
+
+    const q = b.search.trim().toUpperCase();
+    if (q) {
+      items = items.filter(it => it.base.includes(q) || it.instId.includes(q));
+    }
+    return items;
+  }
+
+  function renderBubblesOrTable() {
+    const canvas = document.getElementById("bubblesCanvas");
+    const tableWrap = document.getElementById("bubblesTableWrap");
+    const modeBtn = document.getElementById("bubblesModeBtn");
+    const isTable = v052.bubbles.mode === "table";
+    if (canvas) canvas.classList.toggle("hidden", isTable);
+    if (tableWrap) tableWrap.classList.toggle("hidden", !isTable);
+    if (modeBtn) modeBtn.textContent = isTable ? "🫧 Bulles" : "☰ Liste";
+
+    if (isTable) {
+      if (v052.bubbles.rafId) {
+        cancelAnimationFrame(v052.bubbles.rafId);
+        v052.bubbles.rafId = null;
+      }
+      renderBubblesTable();
+    } else {
+      rebuildBubbles();
+    }
+  }
+
+  function renderBubblesTable() {
+    const tbody = document.getElementById("bubblesTableBody");
+    const emptyEl = document.getElementById("bubblesEmpty");
+    const statsEl = document.getElementById("bubblesStats");
+    const tfLbl = document.getElementById("bubblesTableTfLbl");
+    if (!tbody) return;
+
+    const items = getFilteredBubbleItems().map(it => { const vr = v052.volRatioCache.get(it.instId); return { ...it, chg: getBubbleChg(it), volRatio: vr && Number.isFinite(vr.ratio) ? vr.ratio : null }; });
+    const upCount = items.filter(x => x.chg >= 0).length;
+    const upPct = items.length ? Math.round((upCount / items.length) * 100) : 0;
+    if (tfLbl) tfLbl.textContent = v052.bubbles.tf;
+    if (statsEl) statsEl.textContent = `${items.length} cryptos · ${upPct}% vert · ${v052.bubbles.tf}`;
+
+    if (!items.length) {
+      tbody.innerHTML = "";
+      if (emptyEl) emptyEl.classList.remove("hidden");
+      return;
+    }
+    if (emptyEl) emptyEl.classList.add("hidden");
+
+    const k = v052.bubbles.tableSortKey;
+    const dir = v052.bubbles.tableSortDir === "asc" ? 1 : -1;
+    items.sort((a, b) => ((a[k] ?? 0) - (b[k] ?? 0)) * dir);
+
+    const flags = getFlags();
+    tbody.innerHTML = "";
+    items.forEach((it, idx) => {
+      const tr = document.createElement("tr");
+      tr.addEventListener("click", () => {
+        setMainView("chart");
+        loadAssetAndTimeframe(it.instId, state.tf);
+      });
+
+      const tdRank = document.createElement("td");
+      tdRank.textContent = String(idx + 1);
+
+      const tdSym = document.createElement("td");
+      const symCell = document.createElement("div");
+      symCell.className = "bt-sym-cell";
+
+      const flag = flags[it.instId] || null;
+      const fBtn = document.createElement("button");
+      fBtn.type = "button";
+      fBtn.className = "flag-btn";
+      fBtn.innerHTML = `<span class="fdot ${flag || "none"}"></span>`;
+      fBtn.addEventListener("click", (e) => { e.stopPropagation(); cycleFlag(it.instId); renderBubblesTable(); });
+
+      const iconImg = document.createElement("img");
+      iconImg.className = "bt-icon";
+      iconImg.alt = it.base;
+      iconImg.loading = "lazy";
+      iconImg.src = getCryptoIconUrl(it.base);
+      iconImg.onerror = () => { iconImg.style.display = "none"; };
+
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = it.base;
+      const mktTag = document.createElement("span");
+      mktTag.className = "wl-mkt";
+      mktTag.textContent = it.market === "SWAP" ? "Perp" : "Spot";
+
+      symCell.append(fBtn, iconImg, nameSpan, mktTag);
+      tdSym.appendChild(symCell);
+
+      const tdPx = document.createElement("td");
+      tdPx.className = "num";
+      tdPx.textContent = fmtPx(it.last);
+
+      const tdChg = document.createElement("td");
+      tdChg.className = "num " + (it.chg >= 0 ? "bt-chg-up" : "bt-chg-down");
+      tdChg.textContent = fmtPctSigned(it.chg, 2);
+
+      const tdVol = document.createElement("td");
+      tdVol.className = "num";
+      tdVol.textContent = fmtCompactUsd(it.volUsd);
+
+      const tdAct = document.createElement("td");
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "btn-mini";
+      openBtn.textContent = "Graphique →";
+      tdAct.appendChild(openBtn);
+
+      const tdVr = document.createElement("td");
+      tdVr.className = "num";
+      tdVr.textContent = Number.isFinite(it.volRatio) ? "×" + it.volRatio.toFixed(2).replace(".", ",") : "—";
+      const tdDh = document.createElement("td");
+      tdDh.className = "num";
+      tdDh.textContent = fmtPctSigned(it.distHighPct, 2);
+      tr.append(tdRank, tdSym, tdPx, tdChg, tdVol, tdVr, tdDh, tdAct);
+      tbody.appendChild(tr);
+    });
+  }
+
+  function rebuildBubbles() {
+    const canvas = document.getElementById("bubblesCanvas");
+    const stage = document.getElementById("bubblesStage");
+    const emptyEl = document.getElementById("bubblesEmpty");
+    const statsEl = document.getElementById("bubblesStats");
+    if (!canvas || !stage) return;
+
+    const rect = stage.getBoundingClientRect();
+    const W = Math.max(300, rect.width);
+    const H = Math.max(240, rect.height);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+
+    const rawItems = getFilteredBubbleItems();
+    const items = rawItems.map(it => {
+      const m = getBubbleMetric(it);
+      return { ...it, chg: m.rawChg, metricVal: m.value, metricKind: m.kind, metricReady: m.ready };
+    });
+    const mode = v052.bubbles.sizeBy;
+    const upCount = mode === "picvol"
+      ? items.filter(x => x.metricReady && x.metricVal >= 2).length
+      : mode === "funding"
+      ? items.filter(x => x.metricVal < 0).length
+      : items.filter(x => x.metricVal >= 0).length;
+    const upPct = items.length ? Math.round((upCount / items.length) * 100) : 0;
+    const modeLbl = mode === "picvol" ? "Pic vol vs moy. 7j · constat objectif" : mode === "vsbtc" ? `vs BTC · ${v052.bubbles.tf}`
+      : mode === "funding" ? "Funding"
+      : mode === "vol" ? `Vol · ${v052.bubbles.tf}`
+      : v052.bubbles.tf;
+    const liqLbl = v052.bubbles.liquidOnly ? " · >10M$" : "";
+    if (statsEl) {
+      statsEl.textContent = `${items.length} cryptos · ${upPct}% ${mode === "funding" ? "nég" : mode === "picvol" ? "≥×2" : "vert"} · ${modeLbl}${liqLbl}`;
+    }
+
+    if (!items.length) {
+      v052.bubbles.nodes = [];
+      if (emptyEl) emptyEl.classList.remove("hidden");
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      return;
+    }
+    if (emptyEl) emptyEl.classList.add("hidden");
+
+    // Compute bubble radii to fill the full rectangular viewport densely (Crypto Bubbles style)
+    const sizeBy = v052.bubbles.sizeBy;
+    const scores = items.map(it => {
+      if (sizeBy === "vol") return Math.pow(Math.max(it.volUsd, 1), 0.34);
+      if (sizeBy === "picvol") return it.metricReady ? Math.pow(Math.min(it.metricVal, 8) + 0.3, 0.9) : 0.5;
+      if (sizeBy === "funding") return Math.pow(Math.min(Math.abs(it.metricVal), 0.12) * 100 + 0.4, 0.78);
+      return Math.pow(Math.min(Math.abs(it.metricVal), 45) + 1.0, 0.72);
+    });
+    const minS = Math.min(...scores);
+    const maxS = Math.max(...scores, minS + 0.001);
+
+    const n = items.length;
+    const areaBudget = W * H * (n > 220 ? 0.56 : n > 110 ? 0.62 : 0.66);
+    const rawRadii = scores.map(s => {
+      const norm = (s - minS) / (maxS - minS);
+      return 15 + norm * 42;
+    });
+    const rawArea = rawRadii.reduce((acc, r) => acc + Math.PI * r * r, 0);
+    const scale = Math.sqrt(areaBudget / Math.max(rawArea, 1));
+    const minR = n > 250 ? 11 : n > 120 ? 16 : 19;
+    const maxR = n > 250 ? 44 : n > 120 ? 54 : 66;
+
+    const flags = getFlags();
+
+    // Deterministic spread across a rectangular grid matching viewport aspect ratio (edge-to-edge)
+    const cols = n === 1 ? 1 : Math.max(1, Math.min(n, Math.ceil(Math.sqrt(n * (W / H)))));
+    const rows = Math.max(1, Math.ceil(n / cols));
+    const cellW = W / cols;
+    const cellH = H / rows;
+
+    // Interleave large and smaller bubbles across cells so big bubbles don't clump in one spot
+    const sorted = items.map((it, idx) => ({
+      item: it,
+      r: Math.max(minR, Math.min(maxR, rawRadii[idx] * scale))
+    })).sort((a, b) => b.r - a.r);
+
+    const slotOrder = Array.from({ length: n }, (_, i) => i);
+    // Deterministic hash permutation so layout is stable across refreshes & well-distributed
+    slotOrder.sort((a, b) => ((a * 2654435761) >>> 0) - ((b * 2654435761) >>> 0));
+
+    const nodes = sorted.map((entry, i) => {
+      const slot = slotOrder[i];
+      const col = slot % cols;
+      const row = Math.floor(slot / cols);
+      const jitterX = n <= 2 ? 0 : (((i * 73) % 100) / 100 - 0.5) * cellW * 0.35;
+      const jitterY = n <= 2 ? 0 : (((i * 137) % 100) / 100 - 0.5) * cellH * 0.35;
+      const x = Math.max(entry.r + 3, Math.min(W - entry.r - 3, (col + 0.5) * cellW + jitterX));
+      const y = Math.max(entry.r + 3, Math.min(H - entry.r - 3, (row + 0.5) * cellH + jitterY));
+      if (entry.r >= 19) getCachedCryptoIcon(entry.item.base);
+      return {
+        ...entry.item,
+        r: entry.r,
+        flag: flags[entry.item.instId] || flags[entry.item.base] || null,
+        x,
+        y,
+        vx: 0,
+        vy: 0
+      };
+    });
+
+    // Strict zero-overlap edge-to-edge relaxation
+    runBubblePhysicsStep(nodes, W, H, 55, true);
+    v052.bubbles.nodes = nodes;
+    v052.bubbles.simFrames = 36;
+    startBubbleLoop();
+  }
+
+  function runBubblePhysicsStep(nodes, W, H, iterations, relaxOnly) {
+    const pad = 2.5;
+    const n = nodes.length;
+    for (let it = 0; it < iterations; it++) {
+      if (!relaxOnly) {
+        // Very light damping only (no circular center collapse, keeps full-screen edge-to-edge spread)
+        for (let i = 0; i < n; i++) {
+          const a = nodes[i];
+          a.vx *= 0.82;
+          a.vy *= 0.82;
+          a.x += a.vx;
+          a.y += a.vy;
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        const a = nodes[i];
+        for (let j = i + 1; j < n; j++) {
+          const b = nodes[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const minDist = a.r + b.r + pad;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < minDist * minDist) {
+            const d = Math.sqrt(d2) || 0.01;
+            const overlap = (minDist - d) * 0.52;
+            const nx = dx / d;
+            const ny = dy / d;
+            a.x -= nx * overlap;
+            a.y -= ny * overlap;
+            b.x += nx * overlap;
+            b.y += ny * overlap;
+          }
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        const a = nodes[i];
+        const m = a.r + 3;
+        if (a.x < m) a.x = m;
+        else if (a.x > W - m) a.x = W - m;
+        if (a.y < m) a.y = m;
+        else if (a.y > H - m) a.y = H - m;
+      }
+    }
+  }
+
+  function drawBubblesFrame() {
+    const canvas = document.getElementById("bubblesCanvas");
+    const stage = document.getElementById("bubblesStage");
+    if (!canvas || !stage) return;
+    const rect = stage.getBoundingClientRect();
+    const W = Math.max(300, rect.width);
+    const H = Math.max(240, rect.height);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    const nodes = v052.bubbles.nodes;
+    const hovered = v052.bubbles.hovered;
+    const isLight = state.theme === "light";
+
+    for (let i = 0; i < nodes.length; i++) {
+      const b = nodes[i];
+      const isFunding = b.metricKind === "funding";
+      const isPicVol = b.metricKind === "picvol";
+      const val = Number.isFinite(b.metricVal) ? b.metricVal : b.chg;
+      const absV = Math.abs(val);
+      const isNeutral = isPicVol ? !b.metricReady : isFunding ? (!b.metricReady || absV < 0.0025) : (absV < 0.05);
+      // In Funding mode: negative funding (shorts pay longs) -> cyan/green; positive funding (longs pay shorts) -> amber/red
+      const isGreenTone = isPicVol ? (b.chg >= 0) : isFunding ? (val < 0) : (val >= 0);
+      const intensity = isPicVol
+        ? Math.min(1, 0.25 + (val >= 2 ? 0.5 : 0) + Math.min(val, 5) / 10)
+        : isFunding
+        ? Math.min(1, 0.32 + absV / 0.05)
+        : Math.min(1, 0.30 + absV / 16);
+
+      // Dark-glass interior with luminous neon inner rim (Crypto Bubbles signature look)
+      const grad = ctx.createRadialGradient(b.x, b.y, b.r * 0.15, b.x, b.y, b.r);
+      if (isNeutral) {
+        grad.addColorStop(0, isLight ? "rgba(71,85,105,0.85)" : "rgba(18, 24, 32, 0.92)");
+        grad.addColorStop(0.75, isLight ? "rgba(100,116,139,0.75)" : "rgba(38, 48, 62, 0.85)");
+        grad.addColorStop(1, "rgba(148, 163, 184, 0.55)");
+      } else if (isGreenTone) {
+        grad.addColorStop(0, isLight ? "rgba(15, 36, 22, 0.88)" : "rgba(6, 16, 10, 0.93)");
+        grad.addColorStop(0.62, isFunding
+          ? `rgba(10, 52, 48, ${(0.75 + intensity * 0.18).toFixed(2)})`
+          : `rgba(12, 54, 24, ${(0.75 + intensity * 0.18).toFixed(2)})`);
+        grad.addColorStop(0.88, isFunding
+          ? `rgba(45, 212, 191, ${(0.36 + intensity * 0.30).toFixed(2)})`
+          : `rgba(34, 197, 94, ${(0.36 + intensity * 0.30).toFixed(2)})`);
+        grad.addColorStop(1, isFunding
+          ? `rgba(45, 245, 210, ${(0.55 + intensity * 0.32).toFixed(2)})`
+          : `rgba(74, 255, 80, ${(0.55 + intensity * 0.32).toFixed(2)})`);
+      } else {
+        const highAmber = isFunding && absV < 0.03;
+        grad.addColorStop(0, isLight ? "rgba(40, 14, 18, 0.88)" : (highAmber ? "rgba(24, 14, 6, 0.93)" : "rgba(18, 6, 10, 0.93)"));
+        grad.addColorStop(0.62, highAmber
+          ? `rgba(72, 40, 10, ${(0.75 + intensity * 0.18).toFixed(2)})`
+          : `rgba(64, 14, 22, ${(0.75 + intensity * 0.18).toFixed(2)})`);
+        grad.addColorStop(0.88, highAmber
+          ? `rgba(245, 158, 11, ${(0.38 + intensity * 0.28).toFixed(2)})`
+          : `rgba(239, 68, 68, ${(0.36 + intensity * 0.30).toFixed(2)})`);
+        grad.addColorStop(1, highAmber
+          ? `rgba(251, 191, 36, ${(0.58 + intensity * 0.28).toFixed(2)})`
+          : `rgba(255, 59, 92, ${(0.55 + intensity * 0.32).toFixed(2)})`);
+      }
+
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Subtle outer neon halo ring + crisp glowing rim
+      ctx.lineWidth = hovered === b ? 2.8 : (isPicVol && val >= 2 ? 3.2 : (b.r >= 32 ? 2.0 : 1.4));
+      if (isPicVol && val >= 2 && !isNeutral) { ctx.shadowColor = isGreenTone ? "#39ff14" : "#ff3355"; ctx.shadowBlur = 12; }
+      ctx.strokeStyle = hovered === b
+        ? "#FFFFFF"
+        : isNeutral
+          ? "rgba(148, 163, 184, 0.75)"
+          : isGreenTone
+            ? (isFunding ? "#2dd4bf" : (intensity > 0.65 ? "#4dff3b" : "#34d399"))
+            : (isFunding && absV < 0.03 ? "#fbbf24" : (intensity > 0.65 ? "#ff3b5c" : "#fb7185"));
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Flag indicator dot (top-right rim if flagged)
+      if (b.flag && b.r >= 15) {
+        const fx = b.x + b.r * 0.56;
+        const fy = b.y - b.r * 0.56;
+        ctx.beginPath();
+        ctx.arc(fx, fy, Math.max(3.2, b.r * 0.095), 0, Math.PI * 2);
+        ctx.fillStyle = b.flag === "red" ? "#EF4444" : b.flag === "orange" ? "#F59E0B" : "#22C55E";
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.stroke();
+      }
+
+      // Real circular crypto logo (or crisp initial fallback) above ticker
+      const showLogo = b.r >= 22;
+      if (showLogo) {
+        const ir = Math.max(6.5, Math.min(16, b.r * 0.25));
+        const iy = b.y - b.r * 0.44;
+        const iconEntry = getCachedCryptoIcon(b.base);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(b.x, iy, ir, 0, Math.PI * 2);
+        ctx.clip();
+        if (iconEntry && iconEntry.status === "ok" && iconEntry.img.complete && iconEntry.img.naturalWidth > 0) {
+          ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+          ctx.fillRect(b.x - ir, iy - ir, ir * 2, ir * 2);
+          ctx.drawImage(iconEntry.img, b.x - ir, iy - ir, ir * 2, ir * 2);
+        } else {
+          // Clean subtle circular initial badge fallback
+          ctx.fillStyle = isGreenTone ? "rgba(34, 197, 94, 0.28)" : "rgba(239, 68, 68, 0.28)";
+          ctx.fillRect(b.x - ir, iy - ir, ir * 2, ir * 2);
+          ctx.fillStyle = "#FFFFFF";
+          ctx.font = `700 ${Math.max(8, Math.floor(ir * 1.15))}px -apple-system, BlinkMacSystemFont, Inter, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(b.base.slice(0, 1), b.x, iy + 0.5);
+        }
+        ctx.restore();
+
+        // Crisp subtle ring around the circular logo
+        ctx.beginPath();
+        ctx.arc(b.x, iy, ir, 0, Math.PI * 2);
+        ctx.lineWidth = 0.8;
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+        ctx.stroke();
+      }
+
+      // Ticker + metric typography with dynamic ctx.measureText chord fitting (never grazes rim)
+      if (b.r >= 13) {
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const symY = showLogo ? (b.y + b.r * 0.08) : (b.r >= 18 ? b.y - b.r * 0.14 : b.y);
+        const symDy = Math.abs(symY - b.y);
+        const maxSymW = Math.max(10, 2 * Math.sqrt(Math.max(1, b.r * b.r - symDy * symDy)) * 0.80);
+
+        let symLabel = b.base;
+        let symSize = Math.max(7, Math.min(19, Math.floor(b.r * 0.36)));
+        ctx.font = `700 ${symSize}px -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, sans-serif`;
+        while (ctx.measureText(symLabel).width > maxSymW && symSize > 6.5) {
+          symSize -= 0.5;
+          ctx.font = `700 ${symSize}px -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, sans-serif`;
+        }
+        while (symLabel.length > 3 && ctx.measureText(symLabel + "…").width > maxSymW && ctx.measureText(symLabel).width > maxSymW) {
+          symLabel = symLabel.slice(0, -1);
+        }
+        if (symLabel !== b.base && ctx.measureText(symLabel).width > maxSymW) {
+          symLabel = symLabel.slice(0, -1) + "…";
+        } else if (symLabel !== b.base) {
+          symLabel = symLabel + "…";
+        }
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillText(symLabel, b.x, symY);
+
+        if (b.r >= 18) {
+          const pctY = showLogo ? (b.y + b.r * 0.44) : (b.y + b.r * 0.28);
+          const pctDy = Math.abs(pctY - b.y);
+          const maxPctW = Math.max(10, 2 * Math.sqrt(Math.max(1, b.r * b.r - pctDy * pctDy)) * 0.82);
+
+          let pctStr;
+          if (isPicVol) {
+            pctStr = b.metricReady ? "×" + val.toFixed(1).replace(".", ",") : "…";
+          } else if (isFunding) {
+            if (!b.metricReady) pctStr = "…";
+            else {
+              const dec = b.r >= 26 ? 3 : 2;
+              pctStr = (val >= 0 ? "+" : "") + val.toFixed(dec).replace(".", ",") + "%";
+            }
+          } else {
+            pctStr = (val >= 0 ? "+" : "") + val.toFixed(1).replace(".", ",") + "%";
+          }
+
+          let pctSize = Math.max(6.5, Math.min(13.5, Math.floor(b.r * 0.25)));
+          ctx.font = `600 ${pctSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          while (ctx.measureText(pctStr).width > maxPctW && pctSize > 6) {
+            pctSize -= 0.5;
+            ctx.font = `600 ${pctSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          }
+          ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+          ctx.fillText(pctStr, b.x, pctY);
+        }
+      }
+    }
+  }
+
+  function startBubbleLoop() {
+    if (v052.bubbles.rafId) cancelAnimationFrame(v052.bubbles.rafId);
+    const step = () => {
+      if (v052.view !== "bubbles" || v052.bubbles.mode !== "bubbles") {
+        v052.bubbles.rafId = null;
+        return;
+      }
+      const stage = document.getElementById("bubblesStage");
+      if (!stage) return;
+      const rect = stage.getBoundingClientRect();
+      const W = Math.max(300, rect.width);
+      const H = Math.max(240, rect.height);
+      if (v052.bubbles.simFrames > 0) {
+        runBubblePhysicsStep(v052.bubbles.nodes, W, H, 1, true);
+        v052.bubbles.simFrames--;
+      }
+      drawBubblesFrame();
+      if (v052.bubbles.simFrames > 0) {
+        v052.bubbles.rafId = requestAnimationFrame(step);
+      } else {
+        v052.bubbles.rafId = null;
+      }
+    };
+    v052.bubbles.rafId = requestAnimationFrame(step);
+  }
+
+  function hitTestBubble(x, y) {
+    const nodes = v052.bubbles.nodes;
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const b = nodes[i];
+      const dx = x - b.x;
+      const dy = y - b.y;
+      if (dx * dx + dy * dy <= b.r * b.r) return b;
+    }
+    return null;
+  }
+
+  function showBubbleTooltip(b, clientX, clientY) {
+    const tip = document.getElementById("bubblesTooltip");
+    const stage = document.getElementById("bubblesStage");
+    if (!tip || !stage) return;
+    if (!b) { tip.classList.add("hidden"); return; }
+    const rect = stage.getBoundingClientRect();
+    const x = Math.min(rect.width - 190, Math.max(10, clientX - rect.left + 14));
+    const y = Math.min(rect.height - 95, Math.max(10, clientY - rect.top + 14));
+    tip.style.left = x + "px";
+    tip.style.top = y + "px";
+    const vr = v052.volRatioCache.get(b.instId);
+    const extraLine = b.metricKind === "picvol"
+      ? `Vol 24h vs moy 7j : <strong>${vr && Number.isFinite(vr.ratio) ? "×" + vr.ratio.toFixed(2).replace(".", ",") : "…"}</strong><br>Dist haut 24h : <strong>${fmtPctSigned(b.distHighPct, 2)}</strong><br><span style="opacity:.7">Pic vol vs moy. 7j · constat objectif</span><br>`
+      : b.metricKind === "vsbtc"
+      ? `vs BTC (${v052.bubbles.tf}) : <strong style="color:${b.metricVal >= 0 ? "#4ade80" : "#fb7185"}">${fmtPctSigned(b.metricVal, 2)}</strong><br>`
+      : b.metricKind === "funding"
+        ? `Funding : <strong>${b.metricReady ? fmtPctSigned(b.metricVal, 4) : "…"}</strong><br>`
+        : "";
+    tip.innerHTML =
+      `<strong>${b.base}</strong> <span style="opacity:.7">(${b.market === "SWAP" ? "Perp" : "Spot"} · ${v052.bubbles.tf})</span><br>` +
+      `Prix : <strong>${fmtPx(b.last)}</strong> · Var : <strong style="color:${b.chg >= 0 ? "#4ade80" : "#fb7185"}">${fmtPctSigned(b.chg, 2)}</strong><br>` +
+      extraLine +
+      `Volume 24h : <strong>${fmtCompactUsd(b.volUsd)}</strong><br>` +
+      `<span style="opacity:.75">Tap : graphique · Appui long : drapeau</span>`;
+    tip.classList.remove("hidden");
+  }
+
+  function setMainView(view) {
+    v052.view = view === "bubbles" ? "bubbles" : "chart";
+    const bubblesView = document.getElementById("bubblesView");
+    const workspace = document.querySelector(".workspace");
+    if (bubblesView) bubblesView.classList.toggle("hidden", v052.view !== "bubbles");
+    if (workspace) workspace.classList.toggle("hidden", v052.view === "bubbles");
+
+    document.querySelectorAll("#viewSwitch .pill").forEach(p => {
+      p.classList.toggle("active", p.dataset.view === v052.view);
+    });
+
+    if (v052.view !== "bubbles" && v052.bubbles.fullscreen) {
+      v052.bubbles.fullscreen = false;
+      document.getElementById("app")?.classList.remove("bubbles-fullscreen");
+      const fsBtn = document.getElementById("bubblesFsBtn");
+      if (fsBtn) fsBtn.textContent = "⛶";
+    }
+    if (v052.view === "bubbles") {
+      ensureTickersFresh(v052.bubbles.market).then(() => {
+        renderBubblesOrTable();
+        if (v052.bubbles.tf !== "1D") loadMultiTfChangesForItems(getFilteredBubbleItems(), v052.bubbles.tf);
+      });
+    } else {
+      if (v052.bubbles.rafId) {
+        cancelAnimationFrame(v052.bubbles.rafId);
+        v052.bubbles.rafId = null;
+      }
+      requestAnimationFrame(() => {
+        const mEl = document.getElementById("mainChart");
+        const rEl = document.getElementById("rsiChart");
+        if (mainChart && mEl) mainChart.applyOptions({ width: mEl.clientWidth, height: mEl.clientHeight });
+        if (rsiChart && rEl) rsiChart.applyOptions({ width: rEl.clientWidth, height: rEl.clientHeight });
+      });
+    }
+  }
+
+  async function ensureTickersFresh(market, force) {
+    const mkt = market === "SPOT" ? "SPOT" : "SWAP";
+    if (!force && v052.tickers[mkt].length && (Date.now() - v052.tickersUpdatedAt[mkt]) < 25000) {
+      return v052.tickers[mkt];
+    }
+    try {
+      await fetchOkxAllTickers(mkt);
+    } catch (e) {
+      console.error("OKX tickers error:", e);
+    }
+    renderActiveWatch();
+    renderWatchlistRows();
+    return v052.tickers[mkt];
+  }
+
+  window.__prismRefreshV052 = function () {
+    loadWlPrefs();
+    renderWatchlistTabs();
+    renderActiveWatch();
+    renderWatchlistRows();
+    if (v052.view === "bubbles") renderBubblesOrTable();
+  };
+
+  function initV052Modules() {
+    loadWlPrefs();
+
+    document.querySelectorAll("#viewSwitch .pill").forEach(btn => {
+      btn.addEventListener("click", () => setMainView(btn.dataset.view));
+    });
+
+    const openBubblesBtn = document.getElementById("wlOpenBubblesBtn");
+    if (openBubblesBtn) {
+      openBubblesBtn.addEventListener("click", () => {
+        v052.bubbles.scope = "lists";
+        document.querySelectorAll("#bubblesScopePills .pill").forEach(p => {
+          p.classList.toggle("active", p.dataset.scope === "lists");
+        });
+        setMainView("bubbles");
+      });
+    }
+
+    const awAddBtn = document.getElementById("awAddCurrentBtn");
+    const awForm = document.getElementById("awQuickForm");
+    const awCancel = document.getElementById("awQuickCancel");
+    if (awAddBtn) awAddBtn.addEventListener("click", () => openQuickLevelForm(state.instId));
+    if (awCancel && awForm) awCancel.addEventListener("click", () => awForm.classList.add("hidden"));
+    if (awForm) {
+      awForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const instId = awForm.dataset.instId || state.instId;
+        const val = Number(document.getElementById("awQuickLevel").value);
+        if (Number.isFinite(val) && val > 0) {
+          setWatchLevel(instId, val);
+          awForm.classList.add("hidden");
+        }
+      });
+    }
+
+    const wlSearch = document.getElementById("wlSearchInput");
+    if (wlSearch) {
+      wlSearch.addEventListener("input", (e) => {
+        v052.wlSearch = e.target.value;
+        renderWatchlistRows();
+      });
+    }
+    document.querySelectorAll("#wlFlagFilters .wl-ff").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.flag === v052.wlFlagFilter);
+      btn.addEventListener("click", () => {
+        v052.wlFlagFilter = btn.dataset.flag;
+        saveWlPrefs();
+        document.querySelectorAll("#wlFlagFilters .wl-ff").forEach(b => b.classList.toggle("active", b.dataset.flag === v052.wlFlagFilter));
+        renderWatchlistRows();
+      });
+    });
+
+    const updateSortButtonsUI = () => {
+      document.querySelectorAll("#wlSortBar .wl-sort-btn").forEach(btn => {
+        const active = btn.dataset.sort === v052.wlSortKey;
+        btn.classList.toggle("active", active);
+        const label = btn.dataset.sort === "chg24h" ? "Var 24h"
+          : btn.dataset.sort === "volUsd" ? "Volume"
+          : btn.dataset.sort === "funding" ? "Funding" : "Dist H/B";
+        btn.innerHTML = active ? `${label} <span class="sdir">${v052.wlSortDir === "desc" ? "↓" : "↑"}</span>` : label;
+      });
+    };
+    updateSortButtonsUI();
+    document.querySelectorAll("#wlSortBar .wl-sort-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const k = btn.dataset.sort;
+        if (v052.wlSortKey === k) v052.wlSortDir = v052.wlSortDir === "desc" ? "asc" : "desc";
+        else { v052.wlSortKey = k; v052.wlSortDir = k === "distHB" ? "asc" : "desc"; }
+        saveWlPrefs();
+        updateSortButtonsUI();
+        renderWatchlistRows();
+      });
+    });
+
+    const wlRefreshBtn = document.getElementById("wlRefreshBtn");
+    if (wlRefreshBtn) {
+      wlRefreshBtn.addEventListener("click", () => {
+        ensureTickersFresh("SWAP", true).then(() => enrichWatchlistSymbols(getCurrentListSymbols()));
+      });
+    }
+
+    document.querySelectorAll(".side-tab[data-tab='lists']").forEach(btn => {
+      btn.addEventListener("click", () => {
+        ensureTickersFresh("SWAP").then(() => enrichWatchlistSymbols(getCurrentListSymbols()));
+      });
+    });
+
+    // Bulles OKX toolbar controls: Market, Multi-UT, Scope, Size, Search, Refresh, Mode (Bubbles/Table)
+    document.querySelectorAll("#bubblesMarketPills .pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        v052.bubbles.market = btn.dataset.market;
+        document.querySelectorAll("#bubblesMarketPills .pill").forEach(p => p.classList.toggle("active", p.dataset.market === v052.bubbles.market));
+        if (v052.bubbles.market === "SPOT" && v052.bubbles.sizeBy === "funding") {
+          v052.bubbles.sizeBy = "chg";
+          document.querySelectorAll("#bubblesSizePills .pill").forEach(p => p.classList.toggle("active", p.dataset.size === "chg"));
+          showBubbleToast("Funding réservé au mode Perp — retour sur Var");
+        }
+        ensureTickersFresh(v052.bubbles.market).then(() => {
+          renderBubblesOrTable();
+          if (v052.bubbles.tf !== "1D") loadMultiTfChangesForItems(getFilteredBubbleItems(), v052.bubbles.tf);
+          if (v052.bubbles.sizeBy === "funding") loadFundingForBubbleItems(getFilteredBubbleItems());
+          if (v052.bubbles.sizeBy === "picvol") loadVolRatioForItems(getFilteredBubbleItems());
+        });
+      });
+    });
+
+    document.querySelectorAll("#bubblesTfPills .pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        v052.bubbles.tf = btn.dataset.btf;
+        document.querySelectorAll("#bubblesTfPills .pill").forEach(p => p.classList.toggle("active", p.dataset.btf === v052.bubbles.tf));
+        renderBubblesOrTable();
+        if (v052.bubbles.tf !== "1D") {
+          loadMultiTfChangesForItems(getFilteredBubbleItems(), v052.bubbles.tf);
+        }
+      });
+    });
+
+    document.querySelectorAll("#bubblesScopePills .pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        v052.bubbles.scope = btn.dataset.scope;
+        document.querySelectorAll("#bubblesScopePills .pill").forEach(p => p.classList.toggle("active", p.dataset.scope === v052.bubbles.scope));
+        renderBubblesOrTable();
+        if (v052.bubbles.sizeBy === "picvol") loadVolRatioForItems(getFilteredBubbleItems());
+        if (v052.bubbles.tf !== "1D") loadMultiTfChangesForItems(getFilteredBubbleItems(), v052.bubbles.tf);
+      });
+    });
+
+    document.querySelectorAll("#bubblesSizePills .pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const nextMode = btn.dataset.size;
+        if (nextMode === "funding" && v052.bubbles.market !== "SWAP") {
+          v052.bubbles.market = "SWAP";
+          document.querySelectorAll("#bubblesMarketPills .pill").forEach(p => p.classList.toggle("active", p.dataset.market === "SWAP"));
+          showBubbleToast("Mode Funding · passage en Perp OKX");
+        }
+        v052.bubbles.sizeBy = nextMode;
+        document.querySelectorAll("#bubblesSizePills .pill").forEach(p => p.classList.toggle("active", p.dataset.size === v052.bubbles.sizeBy));
+        ensureTickersFresh(v052.bubbles.market).then(() => {
+          renderBubblesOrTable();
+          if (nextMode === "funding") loadFundingForBubbleItems(getFilteredBubbleItems());
+          if (nextMode === "picvol") loadVolRatioForItems(getFilteredBubbleItems());
+        });
+      });
+    });
+
+    const liqBtn = document.getElementById("bubblesLiquidBtn");
+    if (liqBtn) {
+      liqBtn.addEventListener("click", () => {
+        v052.bubbles.liquidOnly = !v052.bubbles.liquidOnly;
+        liqBtn.classList.toggle("active", v052.bubbles.liquidOnly);
+        renderBubblesOrTable();
+        if (v052.bubbles.sizeBy === "funding") loadFundingForBubbleItems(getFilteredBubbleItems());
+        if (v052.bubbles.sizeBy === "picvol") loadVolRatioForItems(getFilteredBubbleItems());
+      });
+    }
+
+    const fsBtn = document.getElementById("bubblesFsBtn");
+    if (fsBtn) {
+      fsBtn.addEventListener("click", () => {
+        v052.bubbles.fullscreen = !v052.bubbles.fullscreen;
+        document.getElementById("app")?.classList.toggle("bubbles-fullscreen", v052.bubbles.fullscreen);
+        fsBtn.textContent = v052.bubbles.fullscreen ? "✕ Quitter" : "⛶";
+        requestAnimationFrame(() => {
+          if (v052.bubbles.mode === "bubbles") rebuildBubbles();
+        });
+      });
+    }
+
+    const bSearch = document.getElementById("bubblesSearch");
+    if (bSearch) {
+      bSearch.addEventListener("input", (e) => {
+        v052.bubbles.search = e.target.value;
+        renderBubblesOrTable();
+      });
+    }
+
+    const bRefresh = document.getElementById("bubblesRefreshBtn");
+    if (bRefresh) {
+      bRefresh.addEventListener("click", () => {
+        v052.tfChgCache.clear();
+        ensureTickersFresh(v052.bubbles.market, true).then(() => {
+          renderBubblesOrTable();
+          if (v052.bubbles.tf !== "1D") loadMultiTfChangesForItems(getFilteredBubbleItems(), v052.bubbles.tf);
+        });
+      });
+    }
+
+    const bModeBtn = document.getElementById("bubblesModeBtn");
+    if (bModeBtn) {
+      bModeBtn.addEventListener("click", () => {
+        v052.bubbles.mode = v052.bubbles.mode === "bubbles" ? "table" : "bubbles";
+        renderBubblesOrTable();
+      });
+    }
+
+    document.querySelectorAll(".bubbles-table th[data-bsort]").forEach(th => {
+      th.addEventListener("click", () => {
+        const k = th.dataset.bsort;
+        if (v052.bubbles.tableSortKey === k) {
+          v052.bubbles.tableSortDir = v052.bubbles.tableSortDir === "desc" ? "asc" : "desc";
+        } else {
+          v052.bubbles.tableSortKey = k;
+          v052.bubbles.tableSortDir = "desc";
+        }
+        renderBubblesTable();
+      });
+    });
+
+    // Canvas hover, tap (open chart), long-press 450ms & right-click (flag cycle)
+    const canvas = document.getElementById("bubblesCanvas");
+    if (canvas) {
+      const applyBubbleFlag = (hit) => {
+        if (!hit) return;
+        cycleFlag(hit.instId);
+        const f = getFlag(hit.instId);
+        const lbl = f === "red" ? "🔴 Drapeau rouge"
+          : f === "orange" ? "🟠 Drapeau orange"
+          : f === "green" ? "🟢 Drapeau vert"
+          : "⚪ Drapeau retiré";
+        showBubbleToast(`${hit.base} · ${lbl}`);
+      };
+      const cancelLongPress = () => {
+        if (v052.bubbles.longPressTimer) {
+          clearTimeout(v052.bubbles.longPressTimer);
+          v052.bubbles.longPressTimer = null;
+        }
+      };
+
+      canvas.addEventListener("pointermove", (e) => {
+        const down = v052.bubbles.pointerDownPos;
+        if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) {
+          cancelLongPress();
+        }
+        const rect = canvas.getBoundingClientRect();
+        const hit = hitTestBubble(e.clientX - rect.left, e.clientY - rect.top);
+        if (hit !== v052.bubbles.hovered) {
+          v052.bubbles.hovered = hit;
+          drawBubblesFrame();
+        }
+        showBubbleTooltip(hit, e.clientX, e.clientY);
+      });
+      canvas.addEventListener("pointerleave", () => {
+        cancelLongPress();
+        v052.bubbles.hovered = null;
+        showBubbleTooltip(null);
+        drawBubblesFrame();
+      });
+      canvas.addEventListener("pointercancel", () => {
+        cancelLongPress();
+        v052.bubbles.pointerDownPos = null;
+      });
+      canvas.addEventListener("pointerdown", (e) => {
+        if (e.button === 2) return;
+        v052.bubbles.pointerDownPos = { x: e.clientX, y: e.clientY };
+        v052.bubbles.longPressTriggered = false;
+        cancelLongPress();
+        const rect = canvas.getBoundingClientRect();
+        const hit = hitTestBubble(e.clientX - rect.left, e.clientY - rect.top);
+        if (hit) {
+          v052.bubbles.longPressTimer = setTimeout(() => {
+            v052.bubbles.longPressTimer = null;
+            v052.bubbles.longPressTriggered = true;
+            applyBubbleFlag(hit);
+          }, 450);
+        }
+      });
+      canvas.addEventListener("pointerup", (e) => {
+        if (e.button === 2) return;
+        cancelLongPress();
+        const down = v052.bubbles.pointerDownPos;
+        v052.bubbles.pointerDownPos = null;
+        if (v052.bubbles.longPressTriggered) {
+          v052.bubbles.longPressTriggered = false;
+          return;
+        }
+        if (!down) return;
+        if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 14) return;
+        const rect = canvas.getBoundingClientRect();
+        const hit = hitTestBubble(e.clientX - rect.left, e.clientY - rect.top);
+        if (hit) {
+          showBubbleTooltip(null);
+          setMainView("chart");
+          loadAssetAndTimeframe(hit.instId, state.tf);
+        }
+      });
+      canvas.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        cancelLongPress();
+        const rect = canvas.getBoundingClientRect();
+        const hit = hitTestBubble(e.clientX - rect.left, e.clientY - rect.top);
+        if (hit) applyBubbleFlag(hit);
+      });
+    }
+
+    window.addEventListener("resize", () => {
+      if (v052.view === "bubbles" && v052.bubbles.mode === "bubbles") rebuildBubbles();
+    });
+
+    loadWatchlistsJson().then(() => {
+      ensureTickersFresh("SWAP").then(() => {
+        renderActiveWatch();
+        renderWatchlistRows();
+      });
+    });
+
+    setInterval(() => {
+      if (document.hidden) return;
+      if (v052.view === "bubbles") {
+        ensureTickersFresh(v052.bubbles.market, true).then(() => renderBubblesOrTable());
+      } else {
+        const listsActive = document.getElementById("tab-lists")?.classList.contains("active");
+        if (listsActive) ensureTickersFresh("SWAP", true);
+      }
+    }, 30000);
+  }
+
   // Boot
   document.addEventListener("DOMContentLoaded", () => {
     initCharts();
@@ -3146,6 +5137,7 @@
     renderMacroList();
     renderJournal();
     bindEvents();
+    initV052Modules();
     updateClockAndSession();
     setInterval(updateClockAndSession, 1000);
 

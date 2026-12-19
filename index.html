@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>PRISM Terminal · v0.5.1 (OKX)</title>
+  <title>PRISM Terminal · v0.5.2 (OKX)</title>
   <meta name="description" content="Terminal graphique crypto temps réel OKX — Indicateurs PRISM, ÉTAT N55, MTF, Funding, Garde-fou et Replay.">
   <meta name="theme-color" content="#0B111A">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="logo-prism.svg">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=0.5.1">
+  <link rel="stylesheet" href="styles.css?v=0.5.2">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -23,7 +23,7 @@
         <img src="logo-prism.svg" alt="Logo PRISM" class="brand-logo" width="32" height="32">
         <div class="brand-text">
           <span class="brand-title">PRISM Terminal</span>
-          <span class="brand-sub">v0.5.1 · Lecture seule OKX</span>
+          <span class="brand-sub">v0.5.2 · Lecture seule OKX</span>
         </div>
       </div>
 
@@ -59,6 +59,10 @@
         </div>
         <span class="badge session-badge" id="sessionBadge" title="Filtre horaire v4.3 (heure de Paris)">Session : —</span>
         <span class="badge ws-badge" id="wsBadge"><span class="dot"></span><span id="wsText">Connexion…</span></span>
+        <div class="pill-group view-switch" id="viewSwitch" role="group" aria-label="Vue principale">
+          <button type="button" class="pill active" data-view="chart">Graphique</button>
+          <button type="button" class="pill" data-view="bubbles">🫧 Bulles OKX</button>
+        </div>
         <button id="replayToggleBtn" class="btn-action" title="Activer le mode Replay / Backtest visuel">▶ Replay</button>
         <button id="themeToggleBtn" class="btn-icon" title="Basculer thème sombre / clair" aria-label="Changer de thème">☀️</button>
       </div>
@@ -85,6 +89,75 @@
       </div>
     </section>
 
+    <!-- BULLES OKX VIEW (v0.5.2) -->
+    <section id="bubblesView" class="bubbles-view hidden" aria-label="Bulles OKX">
+      <div class="bubbles-toolbar">
+        <div class="bubbles-controls-left">
+          <div class="pill-group" id="bubblesMarketPills" role="group" aria-label="Marché OKX">
+            <button type="button" class="pill active" data-market="SWAP">Perp</button>
+            <button type="button" class="pill" data-market="SPOT">Spot</button>
+          </div>
+          <div class="pill-group bubbles-tf-pills" id="bubblesTfPills" role="group" aria-label="Unité de temps Bulles">
+            <button type="button" class="pill" data-btf="5m">5m</button>
+            <button type="button" class="pill" data-btf="15m">15m</button>
+            <button type="button" class="pill" data-btf="1H">1H</button>
+            <button type="button" class="pill" data-btf="4H">4H</button>
+            <button type="button" class="pill active" data-btf="1D">1D</button>
+            <button type="button" class="pill" data-btf="1W">1W</button>
+            <button type="button" class="pill" data-btf="1M">1M</button>
+          </div>
+          <div class="pill-group" id="bubblesScopePills" role="group" aria-label="Périmètre Bulles">
+            <button type="button" class="pill" data-scope="top50">Top 50</button>
+            <button type="button" class="pill active" data-scope="top100">Top 100</button>
+            <button type="button" class="pill" data-scope="all">Toutes OKX</button>
+            <button type="button" class="pill" data-scope="lists">Mes listes</button>
+            <button type="button" class="pill" data-scope="flags">Drapeaux</button>
+          </div>
+          <div class="pill-group" id="bubblesSizePills" role="group" aria-label="Mode d'affichage des bulles">
+            <button type="button" class="pill active" data-size="chg">Var</button>
+            <button type="button" class="pill" data-size="vol">Vol</button>
+            <button type="button" class="pill" data-size="vsbtc">vs BTC</button>
+            <button type="button" class="pill" data-size="funding">Funding</button>
+            <button type="button" class="pill" data-size="picvol" title="Volume 24h rapporté à la moyenne des 7 jours précédents (constat objectif)">Pic vol</button>
+          </div>
+          <button type="button" id="bubblesLiquidBtn" class="btn-mini bubbles-toggle-btn" title="Filtrer uniquement les cryptos liquides (Volume 24h ≥ 10 M$)">💧 &gt;10M$</button>
+        </div>
+        <div class="bubbles-controls-right">
+          <input id="bubblesSearch" type="search" class="bubbles-search" placeholder="Rechercher…" autocomplete="off" aria-label="Filtrer une crypto">
+          <span id="bubblesStats" class="badge bubbles-stats">Chargement OKX…</span>
+          <button type="button" id="bubblesRefreshBtn" class="btn-mini" title="Actualiser les cours OKX">↻</button>
+          <button type="button" id="bubblesModeBtn" class="btn-mini" title="Basculer vue Bulles / Liste">☰ Liste</button>
+          <button type="button" id="bubblesFsBtn" class="btn-mini" title="Replier la barre du haut (Plein écran)">⛶</button>
+        </div>
+      </div>
+      <div id="bubblesStage" class="bubbles-stage">
+        <canvas id="bubblesCanvas"></canvas>
+        <div id="bubblesTableWrap" class="bubbles-table-wrap hidden">
+          <table class="bubbles-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Crypto</th>
+                <th class="num" data-bsort="last">Prix</th>
+                <th class="num" data-bsort="chg">Var <span id="bubblesTableTfLbl">1D</span></th>
+                <th class="num" data-bsort="volUsd">Volume 24h</th>
+                <th class="num" data-bsort="volRatio">Vol 24h vs moy 7j</th>
+                <th class="num" data-bsort="distHighPct">Dist haut 24h</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="bubblesTableBody"></tbody>
+          </table>
+        </div>
+        <div id="bubblesTooltip" class="bubbles-tooltip hidden" role="status"></div>
+        <div id="bubblesToast" class="bubbles-toast hidden" role="status"></div>
+        <div id="bubblesEmpty" class="bubbles-empty hidden">Aucune crypto ne correspond à ce filtre.</div>
+      </div>
+      <div class="bubbles-footer">
+        <span>Cryptomonnaies OKX uniquement (lecture seule · 0 pub) · Tap : ouvrir graphique · Appui long (ou clic droit) : drapeau couleur · Repères objectifs uniquement.</span>
+      </div>
+    </section>
+
     <!-- MAIN WORKSPACE -->
     <main class="workspace">
       <!-- CHART COLUMN -->
@@ -95,6 +168,7 @@
             <label class="toggle-chip"><input type="checkbox" id="toggleEMA" checked> <span>EMA 20/50/200</span></label>
             <label class="toggle-chip"><input type="checkbox" id="toggleSR" checked> <span>Pivots S/R</span></label>
             <label class="toggle-chip"><input type="checkbox" id="toggleSessions" checked> <span>Sessions</span></label>
+            <label class="toggle-chip" title="Afficher / masquer les lignes Seuil de confirmation et Invalidation (Retournement MTF v3)"><input type="checkbox" id="toggleRetLevels" checked> <span>Conf./Inval.</span></label>
           </div>
           <div class="chart-meta">
             <span id="ohlcHover" class="ohlc-hover">O — · H — · B — · C —</span>
@@ -150,11 +224,66 @@
       <!-- SIDEBAR PANELS -->
       <aside class="sidebar">
         <nav class="side-tabs" role="tablist">
-          <button class="side-tab active" data-tab="prism" role="tab" aria-selected="true">PRISM &amp; MTF</button>
+          <button class="side-tab active" data-tab="prism" role="tab" aria-selected="true">PRISM</button>
+          <button class="side-tab" data-tab="lists" role="tab" aria-selected="false">Listes</button>
           <button class="side-tab" data-tab="copilot" role="tab" aria-selected="false">Copilote</button>
           <button class="side-tab" data-tab="guard" role="tab" aria-selected="false">Garde-fou</button>
           <button class="side-tab" data-tab="journal" role="tab" aria-selected="false">Journal <span id="journalCountBadge" class="count-pill">0</span></button>
         </nav>
+
+        <!-- TAB LISTES TRADINGVIEW & SURVEILLANCE ACTIVE (v0.5.2) -->
+        <div class="tab-pane" id="tab-lists" role="tabpanel">
+          <!-- SURVEILLANCE ACTIVE ÉPINGLÉE -->
+          <div class="card active-watch-card" id="activeWatchCard">
+            <div class="card-head">
+              <h2>Surveillance active</h2>
+              <div class="btn-row">
+                <span id="activeWatchCount" class="status-tag neutral">0</span>
+                <button type="button" id="awAddCurrentBtn" class="btn-mini primary" title="Ajouter un niveau manuel sur l'actif affiché">+ Niveau</button>
+              </div>
+            </div>
+            <form id="awQuickForm" class="aw-quick-form hidden" autocomplete="off">
+              <span id="awQuickSymbol" class="aw-quick-sym">BTC</span>
+              <input id="awQuickLevel" type="number" step="any" placeholder="Niveau (ex. 46500)" required>
+              <button type="submit" class="btn-mini primary">OK</button>
+              <button type="button" id="awQuickCancel" class="btn-mini">✕</button>
+            </form>
+            <div id="activeWatchList" class="aw-list">
+              <p class="empty-msg">Épingle un drapeau couleur ou saisis un niveau de surveillance pour suivre la distance en % en temps réel.</p>
+            </div>
+          </div>
+
+          <!-- LISTES TRADINGVIEW -->
+          <div class="card wl-card" id="watchlistsCard">
+            <div class="card-head">
+              <h2>Listes TradingView</h2>
+              <div class="btn-row">
+                <button type="button" id="wlOpenBubblesBtn" class="btn-mini" title="Voir mes listes en Bulles OKX">🫧 Bulles</button>
+                <button type="button" id="wlRefreshBtn" class="btn-mini" title="Actualiser la liste">↻</button>
+              </div>
+            </div>
+            <div id="tvListTabs" class="wl-list-pills" role="group" aria-label="Sélection de liste"></div>
+            <div class="wl-filter-row">
+              <input id="wlSearchInput" type="search" class="wl-search" placeholder="Filtrer la liste…" autocomplete="off" aria-label="Filtrer la liste">
+              <div class="wl-flag-filters" id="wlFlagFilters" role="group" aria-label="Filtrer par drapeau">
+                <button type="button" class="wl-ff active" data-flag="all" title="Toutes">Tous</button>
+                <button type="button" class="wl-ff" data-flag="red" title="Drapeau rouge"><span class="fdot red"></span></button>
+                <button type="button" class="wl-ff" data-flag="orange" title="Drapeau orange"><span class="fdot orange"></span></button>
+                <button type="button" class="wl-ff" data-flag="green" title="Drapeau vert"><span class="fdot green"></span></button>
+              </div>
+            </div>
+            <div class="wl-sort-bar" id="wlSortBar" role="group" aria-label="Tri instantané">
+              <button type="button" class="wl-sort-btn active" data-sort="chg24h">Var 24h <span class="sdir">↓</span></button>
+              <button type="button" class="wl-sort-btn" data-sort="volUsd">Volume</button>
+              <button type="button" class="wl-sort-btn" data-sort="funding">Funding</button>
+              <button type="button" class="wl-sort-btn" data-sort="distHB">Dist H/B</button>
+            </div>
+            <div id="wlRows" class="wl-rows">
+              <p class="empty-msg">Chargement des cours OKX…</p>
+            </div>
+            <p class="card-note">Drapeaux, niveaux et tris enregistrés sur l'appareil (inclus dans l'export JSON). Repères objectifs uniquement : RS vs BTC (24h/7j), funding ≥ 0,03 %, sweep et mèche médiane 1D.</p>
+          </div>
+        </div>
 
         <!-- TAB 1: PRISM / N55 / MTF / FUNDING -->
         <div class="tab-pane active" id="tab-prism" role="tabpanel">
@@ -213,37 +342,40 @@
             <p class="card-note">Affichage seul · pas un signal · pas un ordre. Simulation N55 4H (N=55/27, ATR 14, centile ≤50%, stop 2×ATR). Le journal de démo fait foi.</p>
           </div>
 
-          <!-- SYNTHÈSE MTF & RETOURNEMENT MTF -->
-          <div class="card">
+          <!-- SYNTHÈSE MTF & RETOURNEMENT MTF v3 (5 UT) -->
+          <div class="card" id="retMtfCard">
             <div class="card-head">
-              <h2>Synthèse &amp; Retournement MTF</h2>
+              <h2>Retournement MTF (v3 · 5 UT)</h2>
               <span id="mtfGlobalBadge" class="status-tag neutral">—</span>
             </div>
             <div class="table-wrap">
-              <table class="mini-table">
+              <table class="mini-table ret-mtf-table">
                 <thead>
                   <tr>
                     <th>UT</th>
-                    <th>Tendance</th>
+                    <th>Tend.</th>
                     <th>RSI</th>
-                    <th>Retournement v3</th>
+                    <th>État v3 (clôturé)</th>
                   </tr>
                 </thead>
                 <tbody id="mtfTableBody">
                   <tr><td>15m</td><td>—</td><td>—</td><td>—</td></tr>
                   <tr><td>1H</td><td>—</td><td>—</td><td>—</td></tr>
                   <tr><td>4H</td><td>—</td><td>—</td><td>—</td></tr>
+                  <tr><td>1D</td><td>—</td><td>—</td><td>—</td></tr>
+                  <tr><td>1W</td><td>—</td><td>—</td><td>—</td></tr>
                 </tbody>
               </table>
             </div>
             <div class="kv-row-inline" id="mtfLevelsRow">
-              <span>Confirmation : <strong id="retConf">—</strong></span>
-              <span>Invalidation : <strong id="retInv">—</strong></span>
+              <span>Conf. (<span id="retActiveTf">15m</span>) : <strong id="retConf">—</strong></span>
+              <span>Inval. : <strong id="retInv">—</strong></span>
             </div>
+            <p class="card-note">Affichage seul · bougies fermées uniquement (EMA 20/50/200 ≥ 400 barres, RSI 14, MACD 12/26/9, pivots 3/3).</p>
           </div>
 
-          <!-- FUNDING RATE v2 -->
-          <div class="card">
+          <!-- FUNDING RATE v2 (courbe historique + seuils ±0,01 % / ±0,05 %) -->
+          <div class="card" id="fundingV2Card">
             <div class="card-head">
               <h2>Funding Rate (v2 · 8 h)</h2>
               <span id="fundingAlertBadge" class="status-tag neutral">—</span>
@@ -251,13 +383,21 @@
             <div class="funding-main">
               <div class="funding-value" id="fundingVal">—</div>
               <div class="funding-meta">
-                <div>Prochain règlement : <strong id="fundingNext">—</strong></div>
-                <div>Repères : ±0,01 % normal · ±0,05 % extrême</div>
+                <div>Prochain : <strong id="fundingNext">—</strong></div>
+                <div>Moy. 7 j : <strong id="fundingAvg7">—</strong> · Dernier réglé : <strong id="fundingLastSettled">—</strong></div>
               </div>
             </div>
             <div class="funding-bar-track">
               <div class="funding-bar-center"></div>
               <div id="fundingBarFill" class="funding-bar-fill"></div>
+            </div>
+            <div class="funding-hist-head">
+              <span class="small-muted">Historique récent (60 règlements · repères ±0,01 %)</span>
+              <label class="toggle-chip mini-chip" title="Afficher les lignes indicatives ±0,05 %"><input type="checkbox" id="toggleFund05"> <span>±0,05 %</span></label>
+            </div>
+            <div id="fundingHistWrap" class="funding-hist-wrap">
+              <canvas id="fundingHistCanvas"></canvas>
+              <div id="fundingSpotMsg" class="funding-spot-msg hidden">Réservé aux contrats Perp (SWAP)</div>
             </div>
           </div>
 
@@ -500,7 +640,7 @@
               <button type="button" id="backupImportBtn" class="btn-mini">Importer (.json)</button>
               <input type="file" id="backupFileInput" accept=".json,application/json" hidden>
             </div>
-            <p class="card-note">Tracés, positions, journal, favoris, annonces éco et préférences, dans un seul fichier gardé sur ton appareil.</p>
+            <p class="card-note">Tracés, positions, journal, favoris, drapeaux, surveillance active, annonces éco et préférences, dans un seul fichier gardé sur ton appareil.</p>
           </div>
         </div>
       </aside>
@@ -508,6 +648,6 @@
   </div>
 
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
-  <script src="app.js?v=0.5.1"></script>
+  <script src="app.js?v=0.5.2"></script>
 </body>
 </html>
