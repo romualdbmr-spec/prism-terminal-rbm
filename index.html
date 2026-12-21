@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>PRISM Terminal · v1.0.1 (OKX)</title>
+  <title>PRISM Terminal · v1.1.0 (OKX)</title>
   <meta name="description" content="Terminal graphique crypto temps réel OKX — Indicateurs PRISM, ÉTAT N55, MTF, Funding, Garde-fou et Replay.">
   <meta name="theme-color" content="#0B111A">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="logo-prism.svg">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=1.0.1">
+  <link rel="stylesheet" href="styles.css?v=1.1.0">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -23,7 +23,7 @@
         <img src="logo-prism.svg" alt="Logo PRISM" class="brand-logo" width="32" height="32">
         <div class="brand-text">
           <span class="brand-title">PRISM Terminal</span>
-          <span class="brand-sub">v1.0.1 · Lecture seule OKX</span>
+          <span class="brand-sub">v1.1.0 · Lecture seule OKX</span>
         </div>
       </div>
 
@@ -58,6 +58,8 @@
           <span class="ticker-chg" id="liveChg">—</span>
         </div>
         <span class="badge session-badge" id="sessionBadge" title="Filtre horaire v4.3 (heure de Paris)">Session : —</span>
+        <span class="badge window-badge" id="timeWindowBadge" title="Fenêtre horaire Paris"><span class="win-dot"></span><span id="timeWindowText">—</span></span>
+        <span class="badge screen-time-badge" id="screenTimeBadge" title="Temps passé devant l'écran (session en cours · double-clic pour remettre à zéro)">⏱ <span id="screenTimeText">00m</span></span>
         <span class="badge ws-badge" id="wsBadge"><span class="dot"></span><span id="wsText">Connexion…</span></span>
         <div class="pill-group view-switch" id="viewSwitch" role="group" aria-label="Vue principale">
           <button type="button" class="pill active" data-view="chart">Graphique</button>
@@ -278,6 +280,31 @@
             <a href="https://fr.investing.com/economic-calendar/" target="_blank" rel="noopener noreferrer" class="link-mini">Investing ↗</a>
             <button id="openMacroTabBtn" class="btn-mini">+ Ajouter</button>
           </div>
+          <div class="holistic-radar" id="holisticRadar" aria-label="Radar holistique hors-crypto">
+            <span class="radar-title">Radar holistique :</span>
+            <div class="radar-chips" id="holisticRadarItems"></div>
+            <button type="button" id="holisticRadarEditBtn" class="btn-mini radar-edit-btn" title="Modifier les 3 repères hors-crypto">✎ Éditer</button>
+            <div class="radar-editor hidden" id="holisticRadarEditor">
+              <div class="radar-editor-grid">
+                <div class="radar-editor-row">
+                  <input type="text" id="radarLabel0" aria-label="Repère 1 libellé" maxlength="36" placeholder="Repère 1">
+                  <input type="text" id="radarNote0" aria-label="Repère 1 note" maxlength="60" placeholder="Note / niveau">
+                </div>
+                <div class="radar-editor-row">
+                  <input type="text" id="radarLabel1" aria-label="Repère 2 libellé" maxlength="36" placeholder="Repère 2">
+                  <input type="text" id="radarNote1" aria-label="Repère 2 note" maxlength="60" placeholder="Note / niveau">
+                </div>
+                <div class="radar-editor-row">
+                  <input type="text" id="radarLabel2" aria-label="Repère 3 libellé" maxlength="36" placeholder="Repère 3">
+                  <input type="text" id="radarNote2" aria-label="Repère 3 note" maxlength="60" placeholder="Note / niveau">
+                </div>
+              </div>
+              <div class="radar-editor-actions">
+                <button type="button" id="holisticRadarSaveBtn" class="btn-mini primary">Enregistrer</button>
+                <button type="button" id="holisticRadarCancelBtn" class="btn-mini">Annuler</button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -467,6 +494,34 @@
         <div class="tab-pane" id="tab-setups" role="tabpanel">
           <div class="pedagogical-notice">
             Constats factuels et outil pédagogique — aucun conseil en investissement. Tes scénarios privés restent 100 % locaux sur cet appareil (inclus dans la synchro QR).
+          </div>
+
+          <!-- PLAN MATINAL « SI… ALORS… » (v1.1.0 : verrouillable par date, 100 % local) -->
+          <div class="card morning-plan-card" id="morningPlanCard">
+            <div class="card-head">
+              <h2>Plan matinal « Si… alors… »</h2>
+              <span id="mpStatusBadge" class="status-tag neutral">Modifiable</span>
+            </div>
+            <div class="mp-top-row">
+              <label for="mpDateInput" class="mp-date-label">Date :</label>
+              <input type="date" id="mpDateInput" class="mp-date-input" aria-label="Date du plan matinal">
+              <button type="button" id="mpLockBtn" class="btn-mini primary">🔒 Verrouiller le plan</button>
+            </div>
+            <div class="mp-fields">
+              <div class="field">
+                <label for="mpScenario">Scénario « Si… alors… »</label>
+                <textarea id="mpScenario" rows="2" placeholder="Ex. Si le prix tient le support 1H avec volume équilibré, alors j'observe un retest avant toute décision…"></textarea>
+              </div>
+              <div class="field">
+                <label for="mpInvalidation">Point d'invalidation</label>
+                <input type="text" id="mpInvalidation" placeholder="Ex. Clôture 15m sous le bas de veille ou invalidation structurelle">
+              </div>
+              <div class="field">
+                <label for="mpAvoidHours">Horaires à éviter</label>
+                <input type="text" id="mpAvoidHours" placeholder="Ex. 12h–13h (pause midi), 15 min avant/après CPI / FOMC">
+              </div>
+            </div>
+            <p class="card-note" id="mpLockMeta">Sauvegardé localement par date.</p>
           </div>
 
           <!-- SECTION A : LECTURE FACTUELLE DU JOUR -->
@@ -981,6 +1036,69 @@
 
         <!-- TAB 2: GARDE-FOU (CHECKLIST + RISQUE + CORRÉLATION + ANNONCES) -->
         <div class="tab-pane" id="tab-guard" role="tabpanel">
+          <!-- PLAFONDS DU JOUR & DÉCOMPRESSION ANTI-REVENGE (v1.1.0) -->
+          <div class="card guard-daily-card" id="guardDailyCard">
+            <div class="card-head">
+              <h2>Plafonds du jour &amp; Décompression</h2>
+              <span id="guardDailyStatusBadge" class="status-tag ok">Actif</span>
+            </div>
+
+            <div id="guardSessionDoneBanner" class="session-done-banner hidden" role="alert">
+              <div class="session-done-title">⛔ SÉANCE TERMINÉE</div>
+              <div id="guardSessionDoneReason" class="session-done-reason"></div>
+            </div>
+
+            <div class="form-grid guard-daily-grid">
+              <div class="field">
+                <label for="guardMaxLossEur">Plafond perte / jour (€)</label>
+                <input id="guardMaxLossEur" type="number" min="0" step="10" value="100">
+              </div>
+              <div class="field">
+                <label for="guardMaxTrades">Max trades / jour</label>
+                <input id="guardMaxTrades" type="number" min="0" step="1" value="3">
+              </div>
+              <div class="field">
+                <label for="guardTodayLoss">Perte du jour (€)</label>
+                <input id="guardTodayLoss" type="number" min="0" step="5" value="0">
+              </div>
+              <div class="field">
+                <label for="guardTodayTrades">Trades du jour <button type="button" id="guardAddTradeBtn" class="inline-link">+1</button></label>
+                <input id="guardTodayTrades" type="number" min="0" step="1" value="0">
+              </div>
+            </div>
+
+            <div class="guard-gauges">
+              <div class="guard-gauge-row">
+                <div class="guard-gauge-head"><span>Perte du jour</span><strong id="guardLossGaugeLabel">0 € / 100 €</strong></div>
+                <div class="guard-gauge-track"><div id="guardLossGaugeFill" class="guard-gauge-fill ok" style="width:0%"></div></div>
+              </div>
+              <div class="guard-gauge-row">
+                <div class="guard-gauge-head"><span>Trades du jour</span><strong id="guardTradesGaugeLabel">0 / 3</strong></div>
+                <div class="guard-gauge-track"><div id="guardTradesGaugeFill" class="guard-gauge-fill ok" style="width:0%"></div></div>
+              </div>
+            </div>
+
+            <div class="guard-revenge-bar">
+              <div class="guard-cooldown-cfg">
+                <label for="guardCooldownMin">Pause (min)</label>
+                <input id="guardCooldownMin" type="number" min="1" max="120" step="1" value="15">
+              </div>
+              <button type="button" id="guardStopHitBtn" class="btn-mini danger guard-stop-btn">🛑 Déclarer un stop touché</button>
+              <button type="button" id="guardResetDayBtn" class="btn-mini" title="Remettre les compteurs du jour à zéro">↻ Jour</button>
+            </div>
+
+            <div id="guardCooldownBox" class="guard-cooldown-box hidden" role="status">
+              <div class="guard-cooldown-top">
+                <span class="guard-cooldown-title">Pause anti-revenge en cours</span>
+                <strong id="guardCooldownDisplay" class="guard-cooldown-time">15:00</strong>
+              </div>
+              <div class="guard-gauge-track"><div id="guardCooldownBar" class="guard-gauge-fill warn" style="width:0%"></div></div>
+              <div class="guard-cooldown-foot">
+                <span>Éloigne-toi des boutons : laisse retomber la pression.</span>
+                <button type="button" id="guardCooldownCancelBtn" class="btn-mini">Terminer</button>
+              </div>
+            </div>
+          </div>
           <!-- CONTRÔLE EXPRESS 5 POINTS AVANT ENTRÉE (v1.0.1) -->
           <div class="card" id="expressCheckCard">
             <div class="card-head">
@@ -1081,7 +1199,14 @@
               <label class="check-row"><input type="checkbox" data-chk="risk"><span>Risque au stop ≤ 100 € et R/R ≥ 1,5</span></label>
               <label class="check-row"><input type="checkbox" data-chk="macro"><span>Aucune annonce majeure non anticipée dans les 24 h</span></label>
             </div>
+            <div class="why-now-block" id="guardWhyNowBlock">
+              <label for="guardWhyNowInput" class="why-now-label">Pourquoi maintenant ? <span class="why-now-req">(obligatoire avant validation)</span></label>
+              <textarea id="guardWhyNowInput" rows="2" placeholder="Explique en une phrase factuelle pourquoi ce moment précis respecte ton plan…"></textarea>
+              <div id="guardWhyNowHint" class="why-now-hint warn">Obligatoire avant de valider la check-list pré-entrée.</div>
+              <div id="guardChecklistVerdict" class="why-now-verdict neutral">En attente de « Pourquoi maintenant ? »</div>
+            </div>
             <div class="card-actions-right">
+              <button type="button" id="guardValidateChecklistBtn" class="btn-mini primary">Valider la check-list</button>
               <button id="resetChecklistBtn" class="btn-mini">Réinitialiser</button>
             </div>
           </div>
@@ -1179,6 +1304,38 @@
 
         <!-- TAB 3: JOURNAL EN 1 CLIC -->
         <div class="tab-pane" id="tab-journal" role="tabpanel">
+          <!-- BULLETIN DU SOIR « PROCESSUS » (v1.1.0 : Daily Report Card /4, indépendant du PnL) -->
+          <div class="card drc-card" id="dailyReportCard">
+            <div class="card-head">
+              <h2>Bulletin du soir « Processus »</h2>
+              <span id="drcScoreBadge" class="status-tag neutral">0 / 4</span>
+            </div>
+            <p class="card-note">Évalue uniquement le respect du processus — 100 % indépendant du PnL.</p>
+            <div class="drc-date-row">
+              <label for="drcDateInput">Date :</label>
+              <input type="date" id="drcDateInput" class="mp-date-input" aria-label="Date du bulletin du soir">
+            </div>
+            <div class="checklist-items drc-checks">
+              <label class="check-row"><input type="checkbox" data-drc="plan"><span>Plan préparé</span></label>
+              <label class="check-row"><input type="checkbox" data-drc="risk"><span>Risque respecté</span></label>
+              <label class="check-row"><input type="checkbox" data-drc="norevenge"><span>Zéro clic de revanche</span></label>
+              <label class="check-row"><input type="checkbox" data-drc="cutoff"><span>Coupure respectée</span></label>
+            </div>
+            <div class="field drc-mindset-field">
+              <label for="drcMindset">État d'esprit réel</label>
+              <textarea id="drcMindset" rows="2" placeholder="Calme, fatigué, impatient, discipliné… note factuelle sans filtre."></textarea>
+            </div>
+            <div class="drc-actions">
+              <button type="button" id="drcSaveBtn" class="btn-primary-full">Enregistrer le bulletin du jour</button>
+              <div id="drcSaveHint" class="card-note"></div>
+            </div>
+            <div class="drc-history-block">
+              <div class="drc-history-title">Historique des 7 derniers jours (Processus)</div>
+              <div id="drcHistoryList" class="drc-history-list">
+                <p class="empty-msg">Aucun bulletin enregistré sur les 7 derniers jours.</p>
+              </div>
+            </div>
+          </div>
           <div class="card">
             <div class="card-head">
               <h2>Enregistrer dans le journal</h2>
@@ -1260,12 +1417,13 @@
   </div>
 
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
-  <script src="freq_hist.js?v=1.0.1"></script>
-  <script src="lotb.js?v=1.0.1"></script>
-  <script src="v070.js?v=1.0.1"></script>
-  <script src="v080.js?v=1.0.1"></script>
-  <script src="v090.js?v=1.0.1"></script>
-  <script src="v100.js?v=1.0.1"></script>
-  <script src="app.js?v=1.0.1"></script>
+  <script src="freq_hist.js?v=1.1.0"></script>
+  <script src="lotb.js?v=1.1.0"></script>
+  <script src="v070.js?v=1.1.0"></script>
+  <script src="v080.js?v=1.1.0"></script>
+  <script src="v090.js?v=1.1.0"></script>
+  <script src="v100.js?v=1.1.0"></script>
+  <script src="app.js?v=1.1.0"></script>
+  <script src="v110.js?v=1.1.0"></script>
 </body>
 </html>
