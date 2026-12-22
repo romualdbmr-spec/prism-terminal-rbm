@@ -623,7 +623,7 @@
       macroLabel = upcoming.length + " annonce(s) < 24 h · prochaine : " + (upcoming[0].type || "Annonce");
     }
 
-    // Point 5: Contrôle explicite du levier effectif <= 1x (veto Victor > 1x)
+    // Point 5: Contrôle explicite du levier effectif <= 1x (limite PRISM > 1x)
     const curLev = (cur && Number.isFinite(Number(cur.leverage)) && Number(cur.leverage) > 0) ? Number(cur.leverage) : null;
     const effectiveLeverage = (capitalEur !== null && totalNotionalUsdc > 0)
       ? Number((totalNotionalUsdc / capitalEur).toFixed(4))
@@ -636,7 +636,7 @@
       if (maxLevObserved > 1) {
         levStatus = "danger";
         vetoActive = true;
-        levLabel = "Levier > 1× (" + Number(maxLevObserved.toFixed(2)) + "×) — veto Victor au-dessus de 1×";
+        levLabel = "Levier > 1× (" + Number(maxLevObserved.toFixed(2)) + "×) — limite PRISM au-dessus de 1×";
       } else {
         levStatus = "ok";
         levLabel = "Conforme ≤ 1× (" + Number((maxLevObserved || 1).toFixed(2)) + "×)";

@@ -8,7 +8,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "1.2.0";
+  const VERSION = "1.3.0";
   const OKX_REST = "https://www.okx.com/api/v5";
 
   const $ = (id) => document.getElementById(id);
@@ -50,6 +50,11 @@
       lastSummary: "Lecture pédagogique · Activer un calque SMC"
     },
     pressureOpenPillar: null,
+    multiAssetCorr: {
+      title: "Corrélation de Pearson sur rendements",
+      measures: "Mesure entre −1 et +1 le degré de co-mouvement quotidien des rendements de deux actifs sur la fenêtre affichée. Au-delà de |r| ≥ 0,75, deux positions dans le même sens cumulent presque le même risque.",
+      invalidates: "Une corrélation passée n'est pas figée : en période de choc spécifique à un actif ou de stress de liquidité, les corrélations peuvent converger vers +1 ou se rompre brusquement."
+    },
     multiAsset: {
       active: { btc: true, eth: true, nasdaq: true, dxy: false, dfii10: false },
       horizon: 14,
@@ -793,58 +798,92 @@
     const target = Number($("rsTargetNum") ? $("rsTargetNum").value : 0);
     const margin = Number($("rsMarginNum") ? $("rsMarginNum").value : 0);
     const leverage = Number($("rsLevNum") ? $("rsLevNum").value : 1);
+    const capital = Number($("rsCapitalNum") ? $("rsCapitalNum").value : 5000);
+    const maxRiskUsdc = Number($("rsMaxRiskNum") ? $("rsMaxRiskNum").value : 50);
+    const feeRoundTripPct = Number($("rsFeeNum") ? $("rsFeeNum").value : 0.12);
+    const slippagePct = Number($("rsSlipNum") ? $("rsSlipNum").value : 0);
 
+    const outGross = $("rsOutGrossUsdc");
+    const outFees = $("rsOutFeesUsdc");
     const outRisk = $("rsOutRiskUsdc");
+    const outAdjSize = $("rsOutAdjSize");
+    const outEffLev = $("rsOutEffLev");
     const outPct = $("rsOutStopPct");
     const outRR = $("rsOutRR");
     const outInv = $("rsOutInvDist");
+    const slipNoteEl = $("rsSlipNote");
     const alertsEl = $("rsAlerts");
     if (!outRisk) return;
 
-    if (entry <= 0 || stop <= 0 || margin < 0 || leverage < 1) {
-      outRisk.textContent = "—";
-      outPct.textContent = "—";
-      outRR.textContent = "—";
-      outInv.textContent = "—";
+    const V13 = window.PrismV130;
+    const res = V13 ? V13.computeRiskSimulation({
+      entry, stop, target, targetEnabled, margin, leverage,
+      capital, maxRiskUsdc, feeRoundTripPct, slippagePct
+    }) : null;
+
+    if (!res || !res.valid) {
+      [outGross, outFees, outRisk, outAdjSize, outEffLev, outPct, outRR, outInv].forEach((el) => {
+        if (el) el.textContent = "—";
+      });
+      if (alertsEl && res && res.error) {
+        alertsEl.innerHTML = '<div class="v120-alert warn">' + escHtml(res.error) + '</div>';
+      }
       return;
     }
 
-    const stopDiff = Math.abs(entry - stop);
-    const stopPct = (stopDiff / entry) * 100;
-    const riskUsdc = margin * leverage * (stopDiff / entry);
-
-    outRisk.textContent = fmtFr(riskUsdc, 2) + " USDC";
-    outRisk.className = riskUsdc > 100 ? "v120-kpi-val warn" : "v120-kpi-val ok";
-    outPct.textContent = fmtFr(stopPct, 2) + " %";
-
-    if (targetEnabled && target > 0 && stopDiff > 0) {
-      const rewardDiff = Math.abs(target - entry);
-      const rr = rewardDiff / stopDiff;
-      outRR.textContent = fmtFr(rr, 2) + " R";
-    } else {
-      outRR.textContent = "Optionnel";
+    if (outGross) outGross.textContent = fmtFr(res.grossLoss, 2) + " USDC";
+    if (outFees) {
+      outFees.textContent = fmtFr(res.feesUsdc, 2) + " USDC" + (res.slippagePct > 0 ? " (+ " + fmtFr(res.slippageUsdc, 2) + " gliss.)" : "");
     }
+    const pctSuffix = res.netLossPctOfCapital !== null
+      ? " (" + fmtFr(res.netLossPctOfCapital, 2) + " % cap.)"
+      : " (" + fmtFr(res.netLossPctOfMargin, 2) + " % marge)";
+    outRisk.textContent = fmtFr(res.netLoss, 2) + " USDC" + pctSuffix;
+    outRisk.className = (res.netLoss > 100 || (res.netLossPctOfCapital !== null && res.netLossPctOfCapital > 1))
+      ? "v120-kpi-val warn" : "v120-kpi-val ok";
+
+    if (outAdjSize) {
+      outAdjSize.textContent = res.adjustedSizeUsdc > 0
+        ? (fmtFr(res.adjustedSizeUsdc, 0) + " USDC (" + fmtFr(res.adjustedLeverage, 2) + "×)")
+        : "—";
+    }
+    if (outEffLev) {
+      outEffLev.textContent = fmtFr(res.effectiveLeverage, 2) + "×";
+      outEffLev.className = res.effectiveLeverage > 1.0001 ? "v120-kpi-val warn" : "v120-kpi-val ok";
+    }
+    if (outPct) outPct.textContent = fmtFr(res.stopPct, 2) + " %";
+
+    if (outRR) {
+      if (res.targetInverted) {
+        outRR.textContent = "— (objectif inversé)";
+      } else if (res.rrGross !== null) {
+        outRR.textContent = fmtFr(res.rrGross, 2) + " R brut / " + (res.rrNet !== null ? fmtFr(res.rrNet, 2) + " R net" : "—");
+      } else {
+        outRR.textContent = targetEnabled ? "Stop = entrée" : "Optionnel";
+      }
+    }
+
+    if (slipNoteEl) slipNoteEl.textContent = res.slippageNote;
 
     const invPx = v120State.smc.lastInvalidation;
-    if (invPx && invPx > 0 && entry > 0) {
-      const invPct = ((invPx - entry) / entry) * 100;
-      outInv.textContent = fmtPxSmart(invPx) + " (" + (invPct >= 0 ? "+" : "") + fmtFr(invPct, 2) + " %)";
-    } else {
-      outInv.textContent = "En attente du graphique";
+    if (outInv) {
+      if (invPx && invPx > 0 && entry > 0) {
+        const invPct = ((invPx - entry) / entry) * 100;
+        outInv.textContent = fmtPxSmart(invPx) + " (" + (invPct >= 0 ? "+" : "") + fmtFr(invPct, 2) + " %)";
+      } else {
+        outInv.textContent = "En attente du graphique";
+      }
     }
 
-    const alerts = [];
-    if (riskUsdc > 100) {
-      alerts.push('<div class="v120-alert warn">Repère pédagogique : risque simulé au stop (' + fmtFr(riskUsdc, 1) + ' USDC) supérieur au plafond courant de 100 USDC.</div>');
+    if (alertsEl) {
+      if (res.warnings.length) {
+        alertsEl.innerHTML = res.warnings.map((w) =>
+          '<div class="v120-alert ' + escHtml(w.level) + '">' + escHtml(w.text) + '</div>'
+        ).join("");
+      } else {
+        alertsEl.innerHTML = '<div class="v120-alert ok">Simulation dans les repères pédagogiques (perte nette ≤ 100 USDC, levier effectif ≤ 1×). Outil de calcul seul, aucun conseil.</div>';
+      }
     }
-    if (leverage > 1) {
-      const liqApprox = 100 / leverage;
-      alerts.push('<div class="v120-alert danger">Repère pédagogique : levier ' + fmtFr(leverage, 0) + '× — risque de liquidation accru (marge théoriquement absorbée vers ~' + fmtFr(liqApprox, 1) + ' % de mouvement défavorable, hors frais/glissement).</div>');
-    }
-    if (!alerts.length) {
-      alerts.push('<div class="v120-alert ok">Simulation dans les repères pédagogiques (risque ≤ 100 USDC, levier 1×). Outil de calcul seul, aucun conseil.</div>');
-    }
-    if (alertsEl) alertsEl.innerHTML = alerts.join("");
   }
 
   function initRiskSimulator() {
@@ -871,6 +910,20 @@
           recalcRiskSimulator();
         });
       }
+    });
+
+    ["rsCapitalNum", "rsMaxRiskNum", "rsFeeNum", "rsSlipNum"].forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener("input", recalcRiskSimulator);
+    });
+
+    document.querySelectorAll("[data-fee-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const val = btn.dataset.feePreset;
+        if ($("rsFeeNum")) $("rsFeeNum").value = val;
+        document.querySelectorAll("[data-fee-preset]").forEach((b) => b.classList.toggle("active", b === btn));
+        recalcRiskSimulator();
+      });
     });
 
     const tgl = $("rsTargetToggle");
@@ -1085,6 +1138,42 @@
       svgEl.addEventListener("touchmove", (e) => {
         if (e.touches && e.touches[0]) updateFromClientX(e.touches[0].clientX);
       }, { passive: true });
+    }
+
+    const corrBanner = $("v120MaCorrBanner");
+    if (corrBanner && window.PrismV130 && typeof window.PrismV130.computePearsonCorrelation === "function") {
+      if (series.length >= 2) {
+        const primary = series[0];
+        const highAlerts = [];
+        const pills = [];
+        for (let i = 1; i < series.length; i++) {
+          const other = series[i];
+          const corr = window.PrismV130.computePearsonCorrelation(primary.raw, other.raw);
+          if (corr.valid) {
+            const sign = corr.r >= 0 ? "+" : "";
+            const rFmt = sign + fmtFr(corr.r, 2);
+            pills.push('<span class="v130-corr-pill ' + (corr.highCorrelation ? "is-high" : "") + '">' + escHtml(primary.meta.label + " / " + other.meta.label) + ' : r = ' + escHtml(rFmt) + '</span>');
+            if (corr.highCorrelation) {
+              highAlerts.push(
+                '<div class="v130-corr-warn">'
+                + '<span>⚠️ <strong>Corrélation élevée (' + escHtml(primary.meta.label + " / " + other.meta.label) + ' : r = ' + escHtml(rFmt) + ')</strong> : deux positions dans le même sens cumulent presque le même risque.</span>'
+                + '<button type="button" class="prism-help-btn" data-prism-help="multiAssetCorr" aria-label="Comprendre la corrélation élevée">?</button>'
+                + '</div>'
+              );
+            }
+          }
+        }
+        if (highAlerts.length || pills.length) {
+          corrBanner.classList.remove("hidden");
+          corrBanner.innerHTML = highAlerts.join("") + (pills.length ? '<div class="v130-corr-pills">' + pills.join("") + '</div>' : "");
+        } else {
+          corrBanner.classList.add("hidden");
+          corrBanner.innerHTML = "";
+        }
+      } else {
+        corrBanner.classList.add("hidden");
+        corrBanner.innerHTML = "";
+      }
     }
 
     if (srcEl) {

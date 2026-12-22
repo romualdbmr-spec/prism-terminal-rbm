@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>PRISM Terminal · v1.2.0 (OKX)</title>
+  <title>PRISM Terminal · v1.3.0 (OKX)</title>
   <meta name="description" content="Terminal graphique crypto temps réel OKX — Indicateurs PRISM, ÉTAT N55, MTF, Funding, Garde-fou et Replay.">
   <meta name="theme-color" content="#0B111A">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="logo-prism.svg">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=1.2.0">
+  <link rel="stylesheet" href="styles.css?v=1.3.0">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -23,17 +23,26 @@
         <img src="logo-prism.svg" alt="Logo PRISM" class="brand-logo" width="32" height="32">
         <div class="brand-text">
           <span class="brand-title">PRISM Terminal</span>
-          <span class="brand-sub">v1.2.0 · Lecture seule OKX · 0 VIP · 0 lien affilié · 0 signal</span>
+          <span class="brand-sub">v1.3.0 · Lecture seule OKX · 0 VIP · 0 lien affilié · 0 signal</span>
         </div>
       </div>
 
       <div class="controls-group">
-        <div class="pill-group" id="assetPills" role="group" aria-label="Actifs rapides">
+        <div class="pill-group v130-class-pills" id="assetClassPills" role="group" aria-label="Classes d'actifs">
+          <button type="button" class="pill active" data-asset-class="crypto">Crypto</button>
+          <button type="button" class="pill" data-asset-class="forex">Forex</button>
+          <button type="button" class="pill" data-asset-class="indices">Indices</button>
+          <button type="button" class="pill" data-asset-class="commodities">Mat. 1ères</button>
+        </div>
+        <div class="pill-group" id="assetPills" role="group" aria-label="Actifs crypto OKX">
           <button class="pill active" data-inst="BTC-USDT-SWAP">BTC</button>
-          <button class="pill" data-inst="ENA-USDT-SWAP">ENA</button>
+          <button class="pill" data-inst="ETH-USDT-SWAP">ETH</button>
+          <button class="pill" data-inst="SOL-USDT-SWAP">SOL</button>
           <button class="pill" data-inst="XRP-USDT-SWAP">XRP</button>
+          <button class="pill" data-inst="ENA-USDT-SWAP">ENA</button>
           <span id="favPills" class="fav-pills"></span>
         </div>
+        <div class="pill-group hidden" id="nonCryptoAssetPills" role="group" aria-label="Actifs multi-marchés"></div>
         <form id="customAssetForm" class="custom-asset-form" autocomplete="off">
           <input id="customAssetInput" type="text" placeholder="ex. SOL" aria-label="Autre paire USDT-SWAP" maxlength="16">
           <button type="submit" class="btn-mini" title="Charger cette paire OKX">OK</button>
@@ -65,7 +74,10 @@
           <button type="button" class="pill active" data-view="chart">Graphique</button>
           <button type="button" class="pill" data-view="bubbles">🫧 Bulles OKX</button>
         </div>
-        <button id="replayToggleBtn" class="btn-action" title="Activer le mode Replay / Backtest visuel">⏮ Replay</button>
+        <button type="button" id="mcToggleBtn" class="btn-action v130-mc-btn" title="Ouvrir la Check-list Matin (3 voyants)"><span id="mcTopbarDot" class="mc-dot" data-state="amber"></span>Check-list Matin</button>
+        <button type="button" id="econShortcutBtn" class="btn-action" title="Calendrier économique interactif (US / Europe / Japon)">📅 Éco</button>
+        <button type="button" id="coldTrainToggleBtn" class="btn-action" title="Mode Entraînement à froid (bougie par bougie, 0 ordre réel)">🎯 Entraînement</button>
+        <button id="replayToggleBtn" class="btn-action" title="Activer le mode Replay">⏮ Replay</button>
         <div class="pill-group mode-switch" id="modeSwitch" role="group" aria-label="Mode d'affichage">
           <button type="button" class="pill" data-mode="debutant" title="Interface simplifiée avec guide 3 étapes et lexique">Débutant</button>
           <button type="button" class="pill active" data-mode="pro" title="Interface complète PRISM">Pro</button>
@@ -74,6 +86,95 @@
         <button id="themeToggleBtn" class="btn-icon" title="Basculer thème sombre / clair" aria-label="Changer de thème">☀️</button>
       </div>
     </header>
+
+    <!-- HORLOGE DES SÉANCES MONDIALES (v1.3.0 — Europe/Paris) -->
+    <section id="v130WorldSessionsBar" class="v130-sessions-bar" aria-label="Horloge des séances mondiales (heure de Paris)">
+      <div class="ws-clock-pill">🕒 <strong id="wsParisClock">--:--:-- · Paris</strong></div>
+      <div class="ws-sessions-list">
+        <span id="wsSess_asia" class="ws-sess-chip is-closed"><i class="ws-dot"></i>Asie (Tokyo) <small>01h–09h</small> · <b class="ws-sess-state">—</b></span>
+        <span id="wsSess_london" class="ws-sess-chip is-closed"><i class="ws-dot"></i>Londres <small>09h–17h30</small> · <b class="ws-sess-state">—</b></span>
+        <span id="wsSess_ny" class="ws-sess-chip is-closed"><i class="ws-dot"></i>New York <small>14h30–21h</small> · <b class="ws-sess-state">—</b></span>
+      </div>
+      <span id="wsOverlapBadge" class="ws-overlap-badge">Chevauchement Londres–NY : 14h30–17h30 Paris</span>
+    </section>
+
+    <!-- BANDEAU SOURCE ACTIF (v1.3.0 — Multi-classes d'actifs, lecture seule) -->
+    <div id="v130AssetSourceBar" class="v130-source-bar hidden" role="status" aria-live="polite"></div>
+
+    <!-- CHECK-LIST MATIN INTÉGRÉE (v1.3.0 — 3 voyants + liaison auto calendrier macro) -->
+    <section id="morningChecklistBar" class="v130-mc-bar hidden" aria-label="Check-list Matin (3 voyants)">
+      <div class="v130-mc-head">
+        <div>
+          <strong>✅ Check-list Matin — 3 voyants avant la séance</strong>
+          <span id="mcTimestamp" class="small-muted">Reset quotidien automatique</span>
+        </div>
+        <div class="v130-mc-actions">
+          <span id="mcGlobalStatus" class="mc-global-pill" data-state="amber">—</span>
+          <button type="button" id="mcArchiveJournalBtn" class="btn-mini primary">Archiver dans le Journal</button>
+          <button type="button" id="mcCloseBtn" class="btn-mini" aria-label="Fermer la Check-list Matin">✕</button>
+        </div>
+      </div>
+      <div class="v130-mc-grid">
+        <button type="button" class="mc-light-card" data-mc-light="macro" data-state="amber">
+          <div class="mc-light-top"><span class="mc-dot-lg"></span><strong>1. Annonces macro &lt; 24 h vérifiées</strong><span class="mc-state-pill">Orange</span></div>
+          <p id="mcMacroAutoNote" class="mc-light-note">Liaison automatique avec le Calendrier économique.</p>
+        </button>
+        <button type="button" class="mc-light-card" data-mc-light="pressure" data-state="green">
+          <div class="mc-light-top"><span class="mc-dot-lg"></span><strong>2. Tension du marché (Indice PRISM) lue</strong><span class="mc-state-pill">Vert</span></div>
+          <p id="mcPressureLiveNote" class="mc-light-note">Cliquer pour basculer Vert / Orange / Rouge.</p>
+        </button>
+        <button type="button" class="mc-light-card" data-mc-light="mindset" data-state="green">
+          <div class="mc-light-top"><span class="mc-dot-lg"></span><strong>3. Forme personnelle &amp; règles du jour</strong><span class="mc-state-pill">Vert</span></div>
+          <p class="mc-light-note">Sommeil, calme, plafond de risque du jour validés avant d'observer le marché.</p>
+        </button>
+      </div>
+      <div id="mcArchiveHint" class="small-muted"></div>
+    </section>
+
+    <!-- MODE ENTRAÎNEMENT À FROID (v1.3.0 — masquage bougies futures, 0 ordre réel) -->
+    <section id="coldTrainPanel" class="v130-cold-panel hidden" aria-label="Mode Entraînement à froid">
+      <div class="v130-cold-top">
+        <div class="v130-cold-title">
+          <span class="badge replay-pill">ENTRAÎNEMENT À FROID</span>
+          <span id="coldStatusInfo" class="replay-info">Bougie 0 / 0</span>
+        </div>
+        <div class="v130-cold-controls">
+          <button type="button" id="coldPlayBtn" class="btn-mini primary">▶ Play</button>
+          <button type="button" id="coldStep1Btn" class="btn-mini">+1 bougie</button>
+          <button type="button" id="coldStep5Btn" class="btn-mini">+5 bougies</button>
+          <button type="button" id="coldRevealAllBtn" class="btn-mini">Tout révéler</button>
+          <button type="button" id="coldResetBtn" class="btn-mini">↺ Réinitialiser</button>
+          <button type="button" id="coldExitBtn" class="btn-mini danger">Quitter</button>
+        </div>
+      </div>
+      <div class="v130-cold-form-row">
+        <label>Hypothèse
+          <select id="coldBiasSelect">
+            <option value="HAUSSIER">Haussier (pédagogique)</option>
+            <option value="BAISSIER">Baissier (pédagogique)</option>
+            <option value="NEUTRE">Observation neutre</option>
+          </select>
+        </label>
+        <label>Invalidation ($)
+          <input type="number" id="coldInvInput" step="any" placeholder="ex. 44480">
+        </label>
+        <label>Risque simulé (USDC)
+          <input type="number" id="coldRiskInput" min="0" step="5" value="30">
+        </label>
+        <button type="button" id="coldLockScenarioBtn" class="btn-mini primary">Figer scénario (0 ordre)</button>
+        <label>Discipline
+          <select id="coldDisciplineSelect">
+            <option value="Oui">Processus respecté : Oui</option>
+            <option value="Partiellement">Partiellement</option>
+            <option value="Non">Processus respecté : Non</option>
+          </select>
+        </label>
+        <input type="text" id="coldDisciplineNote" placeholder="Note à froid (patience, respect invalidation…)">
+        <button type="button" id="coldSaveJournalBtn" class="btn-mini">Archiver Journal</button>
+      </div>
+      <div id="coldScenarioSummary" class="v130-cold-summary">Masque les bougies futures, note une hypothèse + invalidation sans ordre réel, puis révèle la suite pour évaluer ta discipline.</div>
+      <div id="coldRevealResult" class="v130-cold-reveal hidden"></div>
+    </section>
 
     <!-- MODE DÉBUTANT : PARCOURS GUIDÉ 3 ÉTAPES + LEXIQUE RAPIDE (v0.8.0) -->
     <section id="beginnerGuideBar" class="beginner-guide-bar hidden" aria-label="Parcours guidé Mode Débutant">
@@ -91,7 +192,7 @@
         <button type="button" class="glossary-pill" data-term="liquidation">Liquidation <span>?</span></button>
         <button type="button" class="glossary-pill" data-term="open_interest">Open Interest <span>?</span></button>
         <button type="button" class="glossary-pill" data-term="rr">Ratio R/R <span>?</span></button>
-        <button type="button" class="glossary-pill" data-term="lotb">Lot B <span>?</span></button>
+        <button type="button" class="glossary-pill" data-term="lotb">Niveaux &amp; biais <span>?</span></button>
         <button type="button" class="glossary-pill" data-term="volatilite">Volatilité <span>?</span></button>
       </div>
     </section>
@@ -208,8 +309,8 @@
             <label class="toggle-chip"><input type="checkbox" id="toggleSR" checked> <span>Pivots S/R</span></label>
             <label class="toggle-chip"><input type="checkbox" id="toggleSessions" checked> <span>Sessions</span></label>
             <label class="toggle-chip" title="Afficher / masquer les lignes Seuil de confirmation et Invalidation (Retournement MTF v3)"><input type="checkbox" id="toggleRetLevels" checked> <span>Conf./Inval.</span></label>
-            <label class="toggle-chip" title="Afficher / masquer les repères NIVEAUX v4.9 (Lot B)"><input type="checkbox" id="toggleLotBNiveaux"> <span>Niveaux Lot B</span></label>
-            <label class="toggle-chip" title="Afficher / masquer le panneau RSI Couleurs v4.3 (Lot B)"><input type="checkbox" id="toggleLotBRsi" checked> <span>RSI Couleurs</span></label>
+            <label class="toggle-chip" title="Afficher / masquer les repères NIVEAUX v4.9"><input type="checkbox" id="toggleLotBNiveaux"> <span>Niveaux &amp; biais</span></label>
+            <label class="toggle-chip" title="Afficher / masquer le panneau RSI Couleurs v4.3"><input type="checkbox" id="toggleLotBRsi" checked> <span>RSI Couleurs</span></label>
           </div>
           <div class="chart-meta">
             <span id="ohlcHover" class="ohlc-hover">O — · H — · B — · C —</span>
@@ -237,7 +338,7 @@
           </div>
         </div>
 
-        <!-- CALQUES CHARTISME & SMC À LA CARTE (v1.2.0 — lecture pédagogique) -->
+        <!-- CALQUES CHARTISME & SMC À LA CARTE (v1.3.0 — lecture pédagogique) -->
         <div class="smc-toolbar" id="smcLayerBar" aria-label="Calques Chartisme et SMC pédagogiques">
           <div class="smc-toolbar-left">
             <span class="smc-label">SMC (pédag.) :</span>
@@ -328,12 +429,13 @@
           <button class="side-tab" data-tab="setups" role="tab" aria-selected="false">Mes setups <span id="setupsCountBadge" class="count-pill">0</span></button>
           <button class="side-tab" data-tab="analyses" role="tab" aria-selected="false">Analyses <span id="analysesPosBadge" class="count-pill">0</span></button>
           <button class="side-tab" data-tab="perf" role="tab" aria-selected="false">Perf <span id="perfCountBadge" class="count-pill">0</span></button>
-          <button class="side-tab" data-tab="lotb" role="tab" aria-selected="false">Lot B</button>
+          <button class="side-tab" data-tab="lotb" role="tab" aria-selected="false">Niveaux &amp; biais</button>
           <button class="side-tab" data-tab="deriv" role="tab" aria-selected="false">Dérivés</button>
           <button class="side-tab" data-tab="lists" role="tab" aria-selected="false">Listes</button>
           <button class="side-tab" data-tab="copilot" role="tab" aria-selected="false">Copilote</button>
           <button class="side-tab" data-tab="guard" role="tab" aria-selected="false">Garde-fou</button>
           <button class="side-tab" data-tab="journal" role="tab" aria-selected="false">Journal <span id="journalCountBadge" class="count-pill">0</span></button>
+          <button class="side-tab" data-tab="calendar" role="tab" aria-selected="false">Calendrier</button>
         </nav>
 
         <!-- TAB ANALYSES (v0.9.0 : Fiche d'analyse crypto + Santé du portefeuille + Diagnostic positions en cours) -->
@@ -381,7 +483,7 @@
           </div>
         </div>
 
-        <!-- TAB PERFORMANCE PRO & BACKTEST RAPIDE (v1.0.0 : 100 % local + Import CSV OKX + Backtest causal) -->
+        <!-- TAB PERFORMANCE PRO (v1.3.0 : 100 % local + Import CSV OKX) -->
         <div class="tab-pane" id="tab-perf" role="tabpanel">
           <div class="pedagogical-notice">
             Constats statistiques et outil pédagogique — aucun conseil en investissement. Historique clôturé 100 % local (inclus dans la synchro QR) et import CSV OKX sans envoi externe.
@@ -459,48 +561,6 @@
             </div>
           </div>
 
-          <!-- SECTION C : SIMULATEUR DE BACKTEST RAPIDE CAUSAL -->
-          <div class="card" id="perfBacktestCard">
-            <div class="card-head">
-              <h2>Backtest rapide (OKX · causal)</h2>
-              <span id="btPairBadge" class="status-tag neutral">BTC</span>
-            </div>
-            <form id="btForm" class="bt-form" autocomplete="off">
-              <div class="perf-form-grid">
-                <label><span>Unité</span>
-                  <select id="btTfInput">
-                    <option value="15m">15m</option>
-                    <option value="1H" selected>1H</option>
-                    <option value="4H">4H</option>
-                  </select>
-                </label>
-                <label><span>Règle pédagogique</span>
-                  <select id="btRuleInput">
-                    <option value="ema_cross">Croisement EMA 9/21</option>
-                    <option value="breakout_20">Cassure 20 bougies</option>
-                    <option value="mean_reversion_20">Retour EMA 20</option>
-                  </select>
-                </label>
-                <label><span>Sens</span>
-                  <select id="btDirInput">
-                    <option value="BOTH">Les deux</option>
-                    <option value="HAUSSIER">Haussier</option>
-                    <option value="BAISSIER">Baissier</option>
-                  </select>
-                </label>
-                <label><span>Stop (%)</span><input id="btStopInput" type="number" step="0.1" min="0.2" max="25" value="2.0"></label>
-                <label><span>Objectif (%)</span><input id="btTpInput" type="number" step="0.1" min="0.2" max="50" value="4.0"></label>
-                <label><span>Capital déclaré (€)</span><input id="btCapitalInput" type="number" step="100" min="100" max="10000000" value="3000"></label>
-                <label><span>Risque / trade (€)</span><input id="btRiskInput" type="number" step="5" min="1" max="100" value="30"></label>
-                <label><span>Frais BASE A/R (%)</span><input id="btFeeInput" type="number" step="0.01" min="0" max="2" value="0.16"></label>
-              </div>
-              <button type="submit" id="btRunBtn" class="btn-primary bt-run-btn">▶ Lancer la simulation (300 bougies fermées OKX)</button>
-            </form>
-            <div id="btResultBox" class="bt-result-box">
-              <div class="daily-empty">Configure les paramètres ci-dessus et lance une simulation causale (entrée open[i+1], gap SL, frais BASE 0,16 % &amp; STRESS 0,24 %, levier ≤ 1×, seuil ≥ 30 trades).</div>
-            </div>
-            <p class="card-note">Simulateur pédagogique sur bougies fermées OKX (entrée open[i+1], frais BASE 0,16 % / STRESS 0,24 % A/R, funding perpétuel 8 h non modélisé, levier effectif ≤ 1×). Ne vaut pas validation PRISM (critères C1–C6, DSR/PBO absents). Le backtest multi-années viendra avec le Mac Studio.</p>
-          </div>
         </div>
 
         <!-- TAB MES SETUPS (v0.8.0 : Lecture factuelle du jour + Scénarios privés locaux) -->
@@ -652,7 +712,7 @@
           </div>
         </div>
 
-        <!-- TAB LOT B NATIF (v0.7.0 : 5 indicateurs Pine v5 gelés) -->
+        <!-- TAB NIVEAUX & BIAIS NATIF (v0.7.0 : 5 indicateurs Pine v5 gelés) -->
         <div class="tab-pane" id="tab-lotb" role="tabpanel">
           <div class="card" id="lotbBiaisCard">
             <div class="card-head">
@@ -882,7 +942,7 @@
 
         <!-- TAB 1: PRISM / N55 / MTF / FUNDING -->
         <div class="tab-pane active" id="tab-prism" role="tabpanel">
-          <!-- MODULE 2 (v1.2.0) : INDICE DE PRESSION PRISM CLIQUABLE -->
+          <!-- MODULE 2 (v1.3.0) : INDICE DE PRESSION PRISM CLIQUABLE -->
           <div class="card v120-card" id="v120PressureCard">
             <div class="card-head">
               <div class="v120-title-wrap">
@@ -901,7 +961,7 @@
             <p class="card-note">Clique sur un pilier pour déplier la source publique, l'explication simple et son mini-historique 7 jours. Lecture pédagogique uniquement.</p>
           </div>
 
-          <!-- MODULE 1 (v1.2.0) : SIMULATEUR DE RISQUE INTERACTIF -->
+          <!-- MODULE 1 (v1.3.0) : SIMULATEUR DE RISQUE INTERACTIF (FRAIS A/R & GLISSEMENT) -->
           <div class="card v120-card" id="v120RiskSimCard">
             <div class="card-head">
               <div class="v120-title-wrap">
@@ -934,31 +994,74 @@
               </div>
               <div class="v120-sim-row-2">
                 <div class="v120-sim-row">
-                  <label for="rsMarginNum">Marge (USDC)</label>
+                  <label for="rsMarginNum">Marge / Taille engagée (USDC)</label>
                   <div class="v120-sim-inputs">
-                    <input type="range" id="rsMarginRange" min="10" max="5000" step="10" value="500" aria-label="Curseur marge USDC">
-                    <input type="number" id="rsMarginNum" min="0" step="10" value="500">
+                    <input type="range" id="rsMarginRange" min="10" max="5000" step="10" value="2300" aria-label="Curseur marge USDC">
+                    <input type="number" id="rsMarginNum" min="0" step="10" value="2300">
                   </div>
                 </div>
                 <div class="v120-sim-row">
-                  <label for="rsLevNum">Levier (1×–10×)</label>
+                  <label for="rsLevNum">Levier choisi (1×–10×)</label>
                   <div class="v120-sim-inputs">
                     <input type="range" id="rsLevRange" min="1" max="10" step="1" value="1" aria-label="Curseur levier">
                     <input type="number" id="rsLevNum" min="1" max="10" step="1" value="1">
                   </div>
                 </div>
               </div>
+              <div class="v130-sim-extra-grid">
+                <label><span>Capital de référence (USDC)</span><input type="number" id="rsCapitalNum" min="0" step="100" value="5000"></label>
+                <label><span>Risque max cible (USDC)</span><input type="number" id="rsMaxRiskNum" min="0" step="5" value="50"></label>
+                <label><span>Frais A/R estimés (%)</span><input type="number" id="rsFeeNum" min="0" max="5" step="0.01" value="0.12"></label>
+                <label><span>Marge de glissement (%)</span><input type="number" id="rsSlipNum" min="0" max="5" step="0.01" value="0.00"></label>
+              </div>
+              <div class="v130-fee-presets" role="group" aria-label="Préréglages frais A/R">
+                <span class="small-muted">Frais A/R :</span>
+                <button type="button" class="pill active" data-fee-preset="0.12">Taker 0,12 %</button>
+                <button type="button" class="pill" data-fee-preset="0.04">Maker 0,04 %</button>
+                <button type="button" class="pill" data-fee-preset="0.00">0 %</button>
+              </div>
             </div>
             <div class="v120-kpi-grid">
-              <div class="v120-kpi"><span>Risque au stop</span><strong id="rsOutRiskUsdc" class="v120-kpi-val">—</strong></div>
+              <div class="v120-kpi"><span>Perte brute au stop</span><strong id="rsOutGrossUsdc" class="v120-kpi-val">—</strong></div>
+              <div class="v120-kpi"><span>Frais A/R estimés</span><strong id="rsOutFeesUsdc" class="v120-kpi-val">—</strong></div>
+              <div class="v120-kpi"><span>Perte nette réelle au stop</span><strong id="rsOutRiskUsdc" class="v120-kpi-val">—</strong></div>
+              <div class="v120-kpi"><span>Taille ajustée (risque max)</span><strong id="rsOutAdjSize" class="v120-kpi-val">—</strong></div>
+              <div class="v120-kpi"><span>Levier effectif</span><strong id="rsOutEffLev" class="v120-kpi-val">—</strong></div>
               <div class="v120-kpi"><span>Écart entrée ↔ stop</span><strong id="rsOutStopPct" class="v120-kpi-val">—</strong></div>
-              <div class="v120-kpi"><span>Ratio Gain / Risque</span><strong id="rsOutRR" class="v120-kpi-val">—</strong></div>
+              <div class="v120-kpi"><span>Ratio R:R (brut / net)</span><strong id="rsOutRR" class="v120-kpi-val">—</strong></div>
               <div class="v120-kpi"><span>Seuil d'invalidation</span><strong id="rsOutInvDist" class="v120-kpi-val">—</strong></div>
             </div>
+            <p id="rsSlipNote" class="card-note">Hors glissement si 0 %.</p>
             <div id="rsAlerts" class="v120-alerts"></div>
           </div>
 
-          <!-- MODULE 3 (v1.2.0) : SUPERPOSITION MULTI-ACTIFS (BASE 100) -->
+          <!-- BUDGET DE RISQUE HEBDO / MENSUEL (v1.3.0 — protection du capital) -->
+          <div class="card v120-card" id="v130RiskBudgetCard">
+            <div class="card-head">
+              <h2>Budget de risque hebdo / mensuel</h2>
+              <span class="status-tag neutral">Protection capital</span>
+            </div>
+            <div class="v130-sim-extra-grid v130-budget-inputs">
+              <label><span>Capital (€)</span><input type="number" id="rbCapitalInput" min="0" step="100" value="5000"></label>
+              <label><span>Plafond hebdo (€)</span><input type="number" id="rbWeeklyInput" min="0" step="10" value="150"></label>
+              <label><span>Plafond mensuel (€)</span><input type="number" id="rbMonthlyInput" min="0" step="10" value="300"></label>
+            </div>
+            <div class="v130-budget-row">
+              <div class="v130-budget-head"><span>Hebdomadaire</span><strong id="rbWeeklyMeta">—</strong></div>
+              <div class="v130-progress-track"><div id="rbWeeklyBar" class="v130-progress-fill" data-level="ok" style="width:0%"></div></div>
+            </div>
+            <div class="v130-budget-row">
+              <div class="v130-budget-head"><span>Mensuel</span><strong id="rbMonthlyMeta">—</strong></div>
+              <div class="v130-progress-track"><div id="rbMonthlyBar" class="v130-progress-fill" data-level="ok" style="width:0%"></div></div>
+            </div>
+            <div class="v130-budget-log-row">
+              <input type="number" id="rbLogLossInput" min="0" step="5" placeholder="Déclarer perte constatée (€) → Journal">
+              <button type="button" id="rbLogLossBtn" class="btn-mini">Ajouter au suivi</button>
+            </div>
+            <div id="rbAlertBox" class="v120-alert ok">Budget de risque sous contrôle.</div>
+          </div>
+
+          <!-- MODULE 3 (v1.3.0) : SUPERPOSITION MULTI-ACTIFS (BASE 100) -->
           <div class="card v120-card" id="v120MultiAssetCard">
             <div class="card-head">
               <div class="v120-title-wrap">
@@ -981,6 +1084,7 @@
               <div class="daily-empty">Chargement des séries publiques…</div>
             </div>
             <div id="v120MultiAssetTooltip" class="v120-ma-tooltip"></div>
+            <div id="v120MaCorrBanner" class="v130-corr-banner hidden"></div>
             <p class="card-note" id="v120MultiAssetSources">Sources publiques vérifiées en cours de chargement…</p>
           </div>
           <!-- RADAR OBJECTIF DE CONDITIONS PRISM -->
@@ -1097,7 +1201,7 @@
             </div>
           </div>
 
-          <!-- FRÉQUENCE HISTORIQUE CONSTATÉE (v0.7.0 — strictement neutre, garde-fous Victor) -->
+          <!-- FRÉQUENCE HISTORIQUE CONSTATÉE (v0.7.0 — strictement neutre, garde-fous PRISM) -->
           <div class="card freq-hist-card" id="freqHistCard">
             <div class="card-head">
               <div class="v120-title-wrap"><h2>Fréquence historique constatée</h2><button type="button" class="prism-help-btn" data-prism-help="freqHist" aria-label="Comprendre la fréquence historique">?</button></div>
@@ -1127,10 +1231,10 @@
               <div class="session-item" data-sess="5"><span>Nuit (7j/7)</span><span class="sess-time">22h00–01h00 Paris</span></div>
             </div>
           </div>
-          <!-- CHARTE & MENTIONS LÉGALES PRISM (v1.2.0) -->
+          <!-- CHARTE & MENTIONS LÉGALES PRISM (v1.3.0) -->
           <div class="card v120-compliance-card" id="prismComplianceCard">
             <div class="v120-charter-line"><strong>0 VIP • 0 lien affilié • 0 signal</strong> · <em>Comprendre avant d'agir.</em></div>
-            <p class="card-note">Outil 100 % pédagogique et lecture objective sur données publiques (Prism Trading n'est pas affilié à OKX). Aucun conseil en investissement, aucun signal d'achat ou de vente.</p>
+            <p class="card-note">Outil 100 % pédagogique et lecture objective sur données publiques. PRISM Trading n'est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données. Aucun conseil en investissement, aucune incitation à acheter ou vendre.</p>
             <p class="v120-risk-warning">Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu'à la totalité du capital.</p>
           </div>
         </div>
@@ -1251,7 +1355,7 @@
                 <strong id="expLevVal" class="express-v">—</strong>
               </div>
             </div>
-            <p class="card-note">Garde-fou mathématique objectif (plafond min(1 % du capital, 100 €), levier ≤ 1× — veto Victor au-dessus de 1×) · jamais un conseil d'achat ou de vente.</p>
+            <p class="card-note">Garde-fou mathématique objectif (plafond min(1 % du capital, 100 €), levier ≤ 1× — limite PRISM au-dessus de 1×) · jamais un conseil d'achat ou de vente.</p>
           </div>
           <!-- MA POSITION SUR LE GRAPHIQUE (LECTURE SEULE) -->
           <div class="card" id="positionCard">
@@ -1424,6 +1528,50 @@
 
         <!-- TAB 3: JOURNAL EN 1 CLIC -->
         <div class="tab-pane" id="tab-journal" role="tabpanel">
+          <!-- COMPARATEUR 08h30 vs 20h30 (v1.3.0 — discipline & processus) -->
+          <div class="card v130-mirror-card" id="v130JournalMirrorCard">
+            <div class="card-head">
+              <h2>Comparateur « 08h30 vs 20h30 »</h2>
+              <button type="button" id="jmFillLiveBtn" class="btn-mini">↻ Actif live</button>
+            </div>
+            <p class="card-note">Fige ton plan pédagogique du matin (0 ordre), puis compare-le à froid le soir pour évaluer ta discipline.</p>
+            <div class="v130-mirror-cols">
+              <div class="v130-mirror-col">
+                <div class="v130-mirror-col-head"><strong>☀️ Plan du matin (08h30)</strong><span id="jmMorningStatus" class="status-tag neutral">Non figé</span></div>
+                <div class="v130-mirror-fields">
+                  <input type="text" id="jmAssetInput" placeholder="Actif (ex. BTC)" value="BTC">
+                  <input type="text" id="jmRefPriceInput" placeholder="Prix de référence ($)">
+                  <select id="jmBiasSelect">
+                    <option value="Neutre (observation)">Contexte : Neutre (observation)</option>
+                    <option value="Haussier (pédagogique)">Contexte : Haussier (pédagogique)</option>
+                    <option value="Baissier (pédagogique)">Contexte : Baissier (pédagogique)</option>
+                  </select>
+                  <input type="text" id="jmInvInput" placeholder="Seuil d'invalidation ($)">
+                  <div id="jmChecklistPreview" class="v130-jm-cl-preview">Check-list Matin synchronisée</div>
+                  <textarea id="jmMorningNote" rows="2" placeholder="Scénario pédagogique du matin (conditions attendues, ce qui invalide…)"></textarea>
+                  <button type="button" id="jmSaveMorningBtn" class="btn-mini primary">Figer le plan du matin</button>
+                </div>
+              </div>
+              <div class="v130-mirror-col">
+                <div class="v130-mirror-col-head"><strong>🌙 Constat du soir (20h30)</strong><span id="jmEveningStatus" class="status-tag neutral">En attente</span></div>
+                <div class="v130-mirror-fields">
+                  <input type="text" id="jmEveningPriceInput" placeholder="Prix du soir ($)">
+                  <select id="jmDisciplineSelect">
+                    <option value="Oui">Processus respecté : Oui</option>
+                    <option value="Partiellement">Processus respecté : Partiellement</option>
+                    <option value="Non">Processus respecté : Non</option>
+                  </select>
+                  <textarea id="jmEveningNote" rows="3" placeholder="Notes à froid : patience, respect du risque, écarts éventuels (indépendant du PnL)…"></textarea>
+                  <button type="button" id="jmSaveEveningBtn" class="btn-mini primary">Enregistrer la clôture du soir</button>
+                </div>
+              </div>
+            </div>
+            <div id="jmFeedback" class="small-muted"></div>
+            <div class="v130-jm-history">
+              <div class="drc-history-title">Comparatifs enregistrés (08h30 vs 20h30)</div>
+              <div id="jmHistoryList" class="jm-history-list"></div>
+            </div>
+          </div>
           <!-- BULLETIN DU SOIR « PROCESSUS » (v1.1.0 : Daily Report Card /4, indépendant du PnL) -->
           <div class="card drc-card" id="dailyReportCard">
             <div class="card-head">
@@ -1505,6 +1653,50 @@
             <p class="card-note">Tracés, positions, journal, favoris, drapeaux, surveillance active, annonces éco et préférences, dans un seul fichier gardé sur ton appareil.</p>
           </div>
         </div>
+        <!-- TAB CALENDRIER ÉCONOMIQUE INTERACTIF (v1.3.0) -->
+        <div class="tab-pane" id="tab-calendar" role="tabpanel">
+          <div class="card" id="v130EconCard">
+            <div class="card-head">
+              <h2>Calendrier économique</h2>
+              <span id="v130EconAlertBadge" class="status-tag neutral">—</span>
+            </div>
+            <p class="card-note"><strong>Calendrier officiel Fed / BCE / BLS / Eurostat + ajouts manuels</strong> (heures de Paris). Le voyant macro de la Check-list Matin reste au vert hors événement majeur et passe à l'orange uniquement lorsqu'une annonce officielle ou ajoutée manuellement à fort impact est à moins de 24 h.</p>
+            <div class="v130-econ-links" aria-label="Liens officiels des calendriers macro">
+              <a href="https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm" target="_blank" rel="noopener noreferrer">Fed (FOMC) ↗</a>
+              <a href="https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html" target="_blank" rel="noopener noreferrer">BCE ↗</a>
+              <a href="https://www.bls.gov/schedule/news_release/" target="_blank" rel="noopener noreferrer">BLS (CPI/NFP) ↗</a>
+              <a href="https://ec.europa.eu/eurostat/web/main/news/release-calendar" target="_blank" rel="noopener noreferrer">Eurostat ↗</a>
+            </div>
+            <form id="v130EconAddForm" class="v130-econ-add" autocomplete="off">
+              <input type="text" id="econAddTitle" class="econ-add-full" placeholder="Ajouter une annonce manuelle (ex. PCE Core US, BoJ…)" maxlength="90" required />
+              <select id="econAddZone" aria-label="Zone">
+                <option value="US">États-Unis</option>
+                <option value="EU">Europe</option>
+                <option value="JP">Japon</option>
+              </select>
+              <select id="econAddImpact" aria-label="Impact">
+                <option value="HIGH">Impact Fort</option>
+                <option value="MEDIUM">Impact Moyen</option>
+              </select>
+              <input type="datetime-local" id="econAddDateTime" class="econ-add-full" aria-label="Date et heure (Paris)" required />
+              <button type="submit" class="btn-mini primary econ-add-full">+ Ajouter au calendrier</button>
+            </form>
+            <div class="v130-econ-filters">
+              <div class="pill-group" role="group" aria-label="Filtrer par zone">
+                <button type="button" class="pill active" data-econ-zone="ALL">Toutes</button>
+                <button type="button" class="pill" data-econ-zone="US">États-Unis</button>
+                <button type="button" class="pill" data-econ-zone="EU">Europe</button>
+                <button type="button" class="pill" data-econ-zone="JP">Japon</button>
+              </div>
+              <div class="pill-group" role="group" aria-label="Filtrer par impact">
+                <button type="button" class="pill active" data-econ-impact="ALL">Tous</button>
+                <button type="button" class="pill" data-econ-impact="HIGH">Fort</button>
+                <button type="button" class="pill" data-econ-impact="MEDIUM">Moyen</button>
+              </div>
+            </div>
+            <div id="v130EconList" class="v130-econ-list"></div>
+          </div>
+        </div>
       </aside>
     </main>
     <!-- MODALE SYNC iPad <-> iPhone (100 % LOCAL, ZERO REQUÊTE EXTERNE) -->
@@ -1537,14 +1729,15 @@
   </div>
 
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
-  <script src="freq_hist.js?v=1.2.0"></script>
-  <script src="lotb.js?v=1.2.0"></script>
-  <script src="v070.js?v=1.2.0"></script>
-  <script src="v080.js?v=1.2.0"></script>
-  <script src="v090.js?v=1.2.0"></script>
-  <script src="v100.js?v=1.2.0"></script>
-  <script src="app.js?v=1.2.0"></script>
-  <script src="v110.js?v=1.2.0"></script>
-  <script src="v120.js?v=1.2.0"></script>
+  <script src="freq_hist.js?v=1.3.0"></script>
+  <script src="lotb.js?v=1.3.0"></script>
+  <script src="v070.js?v=1.3.0"></script>
+  <script src="v080.js?v=1.3.0"></script>
+  <script src="v090.js?v=1.3.0"></script>
+  <script src="v100.js?v=1.3.0"></script>
+  <script src="app.js?v=1.3.0"></script>
+  <script src="v110.js?v=1.3.0"></script>
+  <script src="v130.js?v=1.3.0"></script>
+  <script src="v120.js?v=1.3.0"></script>
 </body>
 </html>

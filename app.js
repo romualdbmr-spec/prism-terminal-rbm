@@ -65,6 +65,8 @@
     layers: { bb: true, ema: true, sr: true, sessions: true, retLevels: true },
     ws: null,
     wsConnected: false,
+    externalFeedActive: false,
+    coldTrainingActive: false,
     wsPingTimer: null,
     wsReconnectTimer: null,
     restFallbackTimer: null,
@@ -710,7 +712,7 @@
     regimeEl.textContent = `${res.regime.label} · ${res.tf} · H = ${res.horizon} bougies`;
 
     if (res.status === "insufficient_sample" || !res.sufficient) {
-      // Garde-fou strict Victor : N < 30 => AUCUN pourcentage, AUCUNE médiane, AUCUN Q25–Q75
+      // Garde-fou strict PRISM : N < 30 => AUCUN pourcentage, AUCUNE médiane, AUCUN Q25–Q75
       bodyEl.innerHTML = `<div class="freq-hist-empty">Échantillon insuffisant (N = ${res.n})</div>`;
       return;
     }
@@ -820,7 +822,7 @@
   function startRestFallback() {
     if (state.restFallbackTimer) return;
     state.restFallbackTimer = setInterval(async () => {
-      if (state.replay.active || state.wsConnected) return;
+      if (state.replay.active || state.externalFeedActive || state.coldTrainingActive || state.wsConnected) return;
       try {
         const [tk, candles] = await Promise.all([
           fetchOkxTicker(state.instId),
@@ -836,7 +838,7 @@
   }
 
   async function resyncAndReconnect(reason) {
-    if (state.replay.active) return;
+    if (state.replay.active || state.externalFeedActive || state.coldTrainingActive) return;
     setWsBadge("error", "Reconnexion…");
     try {
       const [tk, candles] = await Promise.all([fetchOkxTicker(state.instId), fetchOkxCandles(state.instId, state.tf, 1)]);
@@ -858,7 +860,7 @@
       if (state.ws && Date.now() - (state.wsLastMsg || 0) > 35000) resyncAndReconnect("watchdog");
     }, 10000);
     const onResume = () => {
-      if (document.hidden || state.replay.active) return;
+      if (document.hidden || state.replay.active || state.externalFeedActive || state.coldTrainingActive) return;
       if (!state.ws || state.ws.readyState !== WebSocket.OPEN || Date.now() - (state.wsLastMsg || 0) > 5000) resyncAndReconnect("resume");
     };
     document.addEventListener("visibilitychange", onResume);
@@ -872,6 +874,9 @@
     disconnectWS();
     if (state.replay.active) {
       setWsBadge("", "Pause · Replay");
+      return;
+    }
+    if (state.externalFeedActive || state.coldTrainingActive) {
       return;
     }
     setWsBadge("", "Connexion OKX…");
@@ -904,7 +909,7 @@
     };
 
     ws.onmessage = (ev) => {
-      if (state.replay.active) return;
+      if (state.replay.active || state.externalFeedActive || state.coldTrainingActive) return;
       state.wsLastMsg = Date.now();
       if (ev.data === "pong") return;
       let msg;
@@ -943,7 +948,7 @@
 
     ws.onclose = () => {
       state.wsConnected = false;
-      if (state.replay.active || state.ws !== ws) return;
+      if (state.replay.active || state.externalFeedActive || state.coldTrainingActive || state.ws !== ws) return;
       setWsBadge("error", "Reconnexion…");
       startRestFallback();
       state.wsReconnectTimer = setTimeout(connectWS, 5000);
@@ -1233,6 +1238,7 @@
   // UI UPDATES: TICKER, N55, MTF, FUNDING, SESSIONS, RISK, CORR, MACRO, JOURNAL
   // =========================================================================
   function updateTickerUI(tk) {
+    if (state.externalFeedActive || state.coldTrainingActive) return;
     state.ticker = tk;
     const last = Number(tk.last);
     const open24 = Number(tk.open24h);
@@ -1699,7 +1705,7 @@
         parts.push(`R/R 1:${fmtNum(rInfo.rr, 2)}`);
       }
       if (rInfo.leverageAlert) {
-        parts.push(`⚠️ Levier > 1× (veto Victor)`);
+        parts.push(`⚠️ Levier > 1× (limite PRISM)`);
       }
       if (parts.length) {
         riskBadgeEl.textContent = parts.join(" · ");
@@ -2274,10 +2280,49 @@
   }
 
   // Expose pure v0.5 helpers for automated verification
+  window.__prismRefreshJournal = renderJournal;
+
+  function clearCryptoOverlayLines() {
+    for (const pl of retLevelPriceLines) { try { candleSeries.removePriceLine(pl); } catch (_) {} }
+    retLevelPriceLines = [];
+    for (const pl of positionPriceLines) { try { candleSeries.removePriceLine(pl); } catch (_) {} }
+    positionPriceLines = [];
+    if (typeof lotbNivPriceLines !== "undefined" && Array.isArray(lotbNivPriceLines)) {
+      for (const pl of lotbNivPriceLines) { try { candleSeries.removePriceLine(pl); } catch (_) {} }
+      lotbNivPriceLines = [];
+    }
+  }
+
   window.__PRISM_V120_BRIDGE__ = {
     getChart: () => mainChart,
+    getRsiChart: () => rsiChart,
     getCandleSeries: () => candleSeries,
-    getState: () => state
+    getState: () => state,
+    setWsBadge: (cls, text) => setWsBadge(cls, text),
+    suspendOkxFeed: (badgeText) => {
+      state.externalFeedActive = true;
+      disconnectWS();
+      clearCryptoOverlayLines();
+      setWsBadge("", badgeText || "Hors flux OKX (pédag.)");
+    },
+    resumeOkxFeed: () => {
+      state.externalFeedActive = false;
+      if (!state.coldTrainingActive && !state.replay.active) connectWS();
+    },
+    setColdTraining: (active, badgeText) => {
+      state.coldTrainingActive = !!active;
+      if (state.coldTrainingActive) {
+        disconnectWS();
+        clearCryptoOverlayLines();
+        setWsBadge("", badgeText || "Entraînement à froid");
+      } else if (!state.externalFeedActive && !state.replay.active) {
+        connectWS();
+      }
+    },
+    renderCandlesFull: (candles, fit, opts) => {
+      if (opts && opts.clearCryptoLines) clearCryptoOverlayLines();
+      renderChartsFromCandles(candles, fit !== false);
+    }
   };
 
   window.__PRISM_V05__ = {
@@ -5510,7 +5555,7 @@
 
 
   // =========================================================================
-  // v0.6.0: LOT B NATIF, DOUBLE GRAPHIQUE 4H+15m SYNCHRONISÉ, ZONES DE PRIX
+  // v0.6.0: NIVEAUX & BIAIS NATIF, DOUBLE GRAPHIQUE 4H+15m SYNCHRONISÉ, ZONES DE PRIX
   // =========================================================================
   let lotbNivPriceLines = [];
   let dualMode = false;
@@ -7239,7 +7284,7 @@
   }
 
   // =========================================================================
-  // v1.0.0 : PERFORMANCE PRO, IMPORT CSV OKX, FLUX D'ORDRES AVANCÉ & BACKTEST
+  // v1.0.0 : PERFORMANCE PRO, IMPORT CSV OKX & FLUX D'ORDRES AVANCÉ
   // =========================================================================
   const ctValCache = {};
   const latestOrderFlow = {};
@@ -7528,97 +7573,6 @@
       }
     }
 
-    const btBadge = document.getElementById("btPairBadge");
-    if (btBadge) btBadge.textContent = (state.instId || "BTC").split("-")[0];
-  }
-
-  async function runBacktestFromForm() {
-    const V10 = window.PrismV100;
-    const resBox = document.getElementById("btResultBox");
-    const btn = document.getElementById("btRunBtn");
-    if (!V10 || !resBox) return;
-
-    const tf = document.getElementById("btTfInput")?.value || "1H";
-    const rule = document.getElementById("btRuleInput")?.value || "ema_cross";
-    const direction = document.getElementById("btDirInput")?.value || "BOTH";
-    const stopPct = Number(document.getElementById("btStopInput")?.value) || 2.0;
-    const tpPct = Number(document.getElementById("btTpInput")?.value) || 4.0;
-    const capitalEur = Number(document.getElementById("btCapitalInput")?.value) || 3000;
-    const riskEur = Number(document.getElementById("btRiskInput")?.value) || 30;
-    const feeRaw = document.getElementById("btFeeInput")?.value;
-    const feePct = (feeRaw !== "" && feeRaw !== undefined && Number.isFinite(Number(feeRaw))) ? Number(feeRaw) : 0.16;
-
-    if (btn) btn.disabled = true;
-    resBox.innerHTML = `<div class="daily-empty">Chargement de 300 bougies fermées OKX (${escapeHtmlV080(state.instId)} · ${escapeHtmlV080(tf)})…</div>`;
-
-    try {
-      const candles = await fetchOkxCandles(state.instId, tf, 1);
-      const bt = V10.runFastBacktest(candles, { rule, direction, stopPct, tpPct, capitalEur, riskEur, feePct });
-      if (!bt.valid) {
-        resBox.innerHTML = `<div class="daily-empty">${escapeHtmlV080(bt.error || "Données insuffisantes.")}</div>`;
-        return;
-      }
-
-      const warnHtml = bt.guardrailWarnings && bt.guardrailWarnings.length
-        ? `<div style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);font-size:12px;line-height:1.4;">
-            ${bt.guardrailWarnings.map(w => "⚠️ " + escapeHtmlV080(w)).join("<br>")}
-          </div>`
-        : "";
-
-      const metaLine = `<div style="font-size:11px;color:var(--muted,#94a3b8);margin-bottom:8px;">
-        Bougies fermées : <strong>${bt.candlesUsed}</strong> · Notionnel plafonné : <strong>${bt.notionalEur.toFixed(0)} €</strong> (levier ${bt.effectiveLeverage.toFixed(2)}× ≤ 1×) · Risque stop : <strong>${bt.effectiveStopRiskEur.toFixed(2)} €</strong> (plafond ${bt.maxRiskAllowedEur} €)
-      </div>`;
-
-      const footerNotes = `<div style="margin-top:8px;font-size:11px;color:var(--muted,#94a3b8);line-height:1.4;">
-        • ${escapeHtmlV080(bt.fundingNote)}<br>
-        • ${escapeHtmlV080(bt.prismValidationDisclaimer)}
-      </div>`;
-
-      if (!bt.sampleSufficient) {
-        resBox.innerHTML = `
-          ${warnHtml}
-          ${metaLine}
-          <div style="padding:10px 12px;border-radius:8px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.35);font-size:12px;line-height:1.45;">
-            <strong>Échantillon insuffisant : ${bt.tradesCount} &lt; ${bt.minTradesRequired} trades</strong><br>
-            Les métriques de performance (taux de réussite, Profit Factor, espérance, PnL net) sont bloquées sous 30 trades pour éviter toute conclusion statistiquement trompeuse.
-          </div>
-          ${footerNotes}
-        `;
-        return;
-      }
-
-      const eqVals = bt.equityCurve.map(p => p.equity);
-      const pnlColor = bt.netPnlEur > 0 ? "#22c55e" : (bt.netPnlEur < 0 ? "#ef4444" : "");
-      const stressColor = bt.stress.netPnlEur > 0 ? "#22c55e" : (bt.stress.netPnlEur < 0 ? "#ef4444" : "");
-      resBox.innerHTML = `
-        ${warnHtml}
-        ${metaLine}
-        <div class="kv-grid">
-          <div class="kv"><span>Trades (${bt.candlesUsed} b. fermées)</span><strong>${bt.tradesCount} (${bt.wins}G/${bt.losses}P)</strong></div>
-          <div class="kv"><span>Win Rate (BASE ${bt.feePct.toFixed(2)} %)</span><strong>${bt.winRatePct.toFixed(1)} %</strong></div>
-          <div class="kv"><span>PnL BASE (${bt.feePct.toFixed(2)} % A/R)</span><strong style="color:${pnlColor}">${bt.netPnlEur >= 0 ? "+" : ""}${bt.netPnlEur.toFixed(2)} €</strong></div>
-          <div class="kv"><span>Profit Factor (BASE)</span><strong>${escapeHtmlV080(bt.profitFactorLabel)}</strong></div>
-          <div class="kv"><span>Drawdown max (BASE)</span><strong>-${bt.maxDrawdownEur.toFixed(2)} €</strong></div>
-          <div class="kv"><span>Espérance R (BASE)</span><strong>${bt.expectancyR >= 0 ? "+" : ""}${bt.expectancyR.toFixed(2)} R</strong></div>
-        </div>
-        <div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:rgba(148,163,184,0.08);border:1px solid rgba(148,163,184,0.22);font-size:12px;">
-          <strong>Scénario STRESS (${bt.stress.feePct.toFixed(2)} % A/R · 0,12 %/face)</strong> :
-          PnL <strong style="color:${stressColor}">${bt.stress.netPnlEur >= 0 ? "+" : ""}${bt.stress.netPnlEur.toFixed(2)} €</strong> ·
-          WR <strong>${bt.stress.winRatePct.toFixed(1)} %</strong> ·
-          PF <strong>${escapeHtmlV080(bt.stress.profitFactorLabel)}</strong> ·
-          Espérance <strong>${bt.stress.expectancyR >= 0 ? "+" : ""}${bt.stress.expectancyR.toFixed(2)} R</strong> ·
-          DD <strong>-${bt.stress.maxDrawdownEur.toFixed(2)} €</strong>
-        </div>
-        <div class="svg-chart-box mini-svg">
-          ${V10.renderSparklineSvg(eqVals, { height: 76, includeZero: true, ariaLabel: "Courbe d'équité backtest BASE" })}
-        </div>
-        ${footerNotes}
-      `;
-    } catch (_) {
-      resBox.innerHTML = '<div class="daily-empty">Impossible de charger les bougies OKX pour cette simulation.</div>';
-    } finally {
-      if (btn) btn.disabled = false;
-    }
   }
 
   function initV100Bindings() {
@@ -7723,10 +7677,6 @@
       renderPerfTab();
     });
 
-    document.getElementById("btForm")?.addEventListener("submit", (e) => {
-      e.preventDefault();
-      runBacktestFromForm();
-    });
 
     const guardCapEl = document.getElementById("guardCapitalInput");
     if (guardCapEl) {

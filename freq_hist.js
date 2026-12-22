@@ -1,5 +1,5 @@
 /* PRISM Terminal v0.5.5 — Fréquence historique constatée (lecture seule, strictement descriptif)
- * Garde-fous méthodologiques Victor :
+ * Garde-fous méthodologiques PRISM :
  * - Bougies fermées uniquement (exclusion bougie en cours)
  * - Préchauffage >= 100 premières barres, exclusion des H dernières barres fermées
  * - Régimes figés : EMA 20 > EMA 50 / EMA 20 < EMA 50 (inégalités strictes) × RSI 14 Wilder (<=30 / 30–70 / >=70)

@@ -1,6 +1,6 @@
 /* ============================================================================
- * PRISM Terminal — Module Lot B natif (v0.6.0)
- * Portage fidèle des 5 indicateurs Pine v5 gelés du Lot B :
+ * PRISM Terminal — Module Niveaux & biais natif (v0.6.0)
+ * Portage fidèle des 5 indicateurs Pine v5 gelés Niveaux & biais :
  *   1. BIAIS 60 v4.4
  *   2. NIVEAUX v4.9
  *   3. CONSTATS 4H v4.3
@@ -966,7 +966,7 @@
     const leverageAlert = leverage > 1 || (effectiveLeverage !== null && effectiveLeverage > 1);
     const maxLevSeen = Math.max(leverage, effectiveLeverage || leverage);
     const leverageWarning = leverageAlert
-      ? "Levier effectif > 1× (" + Number(maxLevSeen.toFixed(2)) + "×) — veto Victor au-dessus de 1×"
+      ? "Levier effectif > 1× (" + Number(maxLevSeen.toFixed(2)) + "×) — limite PRISM au-dessus de 1×"
       : null;
 
     let riskUsdc = null;

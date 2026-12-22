@@ -66,7 +66,7 @@
       detail: "Exemple : un ratio de 1 : 2,0 signifie que la distance jusqu'à ton objectif est deux fois plus grande que la distance jusqu'à ton seuil d'invalidation."
     },
     lotb: {
-      term: "Lot B",
+      term: "Niveaux & biais",
       short: "5 lectures techniques objectives sur clôtures confirmées.",
       detail: "Regroupe le Biais 1H (60m), les constats de volume 4H, les niveaux de prix clés, les zones RSI et le filtre horaire en heure de Paris. Ce sont des constats factuels, jamais des ordres."
     },
