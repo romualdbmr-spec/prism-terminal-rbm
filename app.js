@@ -1226,6 +1226,7 @@
       const lr = mainChart.timeScale().getVisibleLogicalRange();
       if (lr) { isSyncingTime = true; try { rsiChart.timeScale().setVisibleLogicalRange(lr); } finally { isSyncingTime = false; } }
     }
+    if (typeof window.__prismUpdateV120 === "function") window.__prismUpdateV120();
   }
 
   // =========================================================================
@@ -2273,6 +2274,12 @@
   }
 
   // Expose pure v0.5 helpers for automated verification
+  window.__PRISM_V120_BRIDGE__ = {
+    getChart: () => mainChart,
+    getCandleSeries: () => candleSeries,
+    getState: () => state
+  };
+
   window.__PRISM_V05__ = {
     computeMedianWick,
     computeDailySweep,
@@ -3308,6 +3315,7 @@
       updateMTFUI(state.mtf);
       if (typeof window.__prismUpdateV060 === "function") window.__prismUpdateV060();
       if (typeof window.__prismUpdateV080OnAssetLoad === "function") window.__prismUpdateV080OnAssetLoad();
+      if (typeof window.__prismUpdateV120 === "function") window.__prismUpdateV120();
       renderCorrelationMatrix();
       generateCopilotAnalysis();
       refreshHistoricalFrequency(instId, tf, mainC);

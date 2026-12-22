@@ -3549,3 +3549,462 @@ body.mode-debutant #drawToolbar {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ==========================================================================
+ * PRISM Terminal v1.2.0 — Modules interactifs pédagogiques
+ * ========================================================================== */
+.v120-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.prism-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.prism-help-btn:hover,
+.prism-help-btn:focus-visible {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  outline: none;
+}
+
+.prism-help-popover {
+  position: fixed;
+  z-index: 9999;
+  background: var(--bg-elev);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
+  max-width: calc(100vw - 20px);
+}
+.prism-help-popover.hidden { display: none; }
+.php-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.php-title { font-size: 12px; color: var(--text); }
+.php-close {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 13px;
+  padding: 2px 4px;
+}
+.php-section { margin-top: 6px; }
+.php-label {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+  margin-bottom: 2px;
+}
+.php-label-inv { color: var(--amber); }
+.php-measures, .php-invalidates {
+  margin: 0;
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+/* SMC Toolbar */
+.smc-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+}
+.smc-toolbar-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.smc-label {
+  font-weight: 600;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.smc-chip {
+  font-size: 11px;
+}
+.smc-status {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-family: var(--mono);
+}
+
+/* Module 2: Indice de Pression PRISM */
+.v120-pressure-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.v120-pressure-score {
+  font-family: var(--mono);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+.v120-pressure-gauge {
+  flex: 1 1 auto;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.v120-pressure-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--green), var(--amber), var(--red));
+  transition: width 0.25s ease;
+}
+.v120-pillars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.v120-pillar {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-input);
+  overflow: hidden;
+}
+.v120-pillar.open { border-color: var(--accent); }
+.v120-pillar-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.v120-pillar-btn:hover { background: var(--accent-bg); }
+.v120-pillar-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.v120-pillar-name {
+  flex: 1 1 auto;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v120-pillar-bar {
+  width: 48px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.v120-pillar-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+.v120-pillar-score {
+  font-family: var(--mono);
+  width: 24px;
+  text-align: right;
+  font-size: 12px;
+}
+.v120-pillar-chev {
+  color: var(--text-muted);
+  font-size: 11px;
+  width: 12px;
+  text-align: center;
+}
+.v120-pillar-drawer {
+  padding: 8px 10px;
+  border-top: 1px dashed var(--border);
+  background: var(--bg-card);
+  font-size: 11.5px;
+}
+.v120-pillar-drawer.hidden { display: none; }
+.v120-pillar-src {
+  display: inline-block;
+  font-size: 10.5px;
+  color: var(--accent);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.v120-pillar-exp {
+  margin: 0 0 8px 0;
+  color: var(--text);
+}
+.v120-pillar-hist {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.v120-pillar-delta {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.v120-spark {
+  display: block;
+  flex-shrink: 0;
+}
+
+/* Module 1: Simulateur de risque */
+.v120-sim-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.v120-sim-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.v120-sim-row > label {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.v120-opt-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.v120-sim-inputs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.v120-sim-inputs.is-disabled { opacity: 0.45; pointer-events: none; }
+.v120-sim-inputs input[type="range"] {
+  flex: 1 1 0%;
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+.v120-sim-inputs input[type="number"] {
+  width: 92px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.v120-card {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.v120-sim-row-2 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+.v120-sim-row-2 .v120-sim-inputs input[type="number"] {
+  width: 92px;
+}
+.v120-kpi-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.v120-kpi {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.v120-kpi > span {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+.v120-kpi-val {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--text);
+}
+.v120-kpi-val.ok { color: var(--green); }
+.v120-kpi-val.warn { color: var(--amber); }
+.v120-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.v120-alert {
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  line-height: 1.35;
+}
+.v120-alert.ok { background: var(--green-bg); border: 1px solid rgba(34, 197, 94, 0.35); color: var(--text); }
+.v120-alert.warn { background: var(--amber-bg); border: 1px solid var(--amber); color: var(--text); }
+.v120-alert.danger { background: var(--red-bg); border: 1px solid var(--red); color: var(--text); }
+
+/* Module 3: Superposition multi-actifs */
+.v120-ma-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+.v120-ma-toggles .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  padding: 4px 8px;
+}
+.v120-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.v120-ma-chart {
+  width: 100%;
+  height: 168px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 7px;
+}
+.v120-ma-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: crosshair;
+}
+.v120-ma-tooltip {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 8px;
+  font-size: 11px;
+  margin-bottom: 6px;
+}
+.v120-ma-date {
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+.v120-ma-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.v120-ma-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+.v120-ma-chip > i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+/* Compliance card */
+.v120-compliance-card {
+  border-color: var(--border-strong);
+  background: var(--bg-elev);
+}
+.v120-charter-line {
+  font-size: 12px;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+.v120-risk-warning {
+  margin: 6px 0 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--amber);
+}
+
+@media (max-width: 640px) {
+  .v120-sim-row-2 {
+    grid-template-columns: 1fr;
+  }
+  .v120-sim-row-2 .v120-sim-inputs input[type="number"] {
+    width: 82px;
+  }
+  .smc-toolbar {
+    padding: 5px 8px;
+  }
+}
+
+@media (max-width: 900px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr) !important;
+    max-width: 100vw;
+  }
+  .chart-column,
+  .sidebar {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .side-tabs {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}

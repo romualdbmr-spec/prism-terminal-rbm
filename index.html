@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>PRISM Terminal · v1.1.0 (OKX)</title>
+  <title>PRISM Terminal · v1.2.0 (OKX)</title>
   <meta name="description" content="Terminal graphique crypto temps réel OKX — Indicateurs PRISM, ÉTAT N55, MTF, Funding, Garde-fou et Replay.">
   <meta name="theme-color" content="#0B111A">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="logo-prism.svg">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=1.1.0">
+  <link rel="stylesheet" href="styles.css?v=1.2.0">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -23,7 +23,7 @@
         <img src="logo-prism.svg" alt="Logo PRISM" class="brand-logo" width="32" height="32">
         <div class="brand-text">
           <span class="brand-title">PRISM Terminal</span>
-          <span class="brand-sub">v1.1.0 · Lecture seule OKX</span>
+          <span class="brand-sub">v1.2.0 · Lecture seule OKX · 0 VIP · 0 lien affilié · 0 signal</span>
         </div>
       </div>
 
@@ -237,6 +237,19 @@
           </div>
         </div>
 
+        <!-- CALQUES CHARTISME & SMC À LA CARTE (v1.2.0 — lecture pédagogique) -->
+        <div class="smc-toolbar" id="smcLayerBar" aria-label="Calques Chartisme et SMC pédagogiques">
+          <div class="smc-toolbar-left">
+            <span class="smc-label">SMC (pédag.) :</span>
+            <label class="toggle-chip smc-chip" title="Zones de liquidité et sweeps sur bougies fermées (lecture pédagogique)"><input type="checkbox" id="toggleSmcLiq"> <span>Liquidité / Sweep</span></label>
+            <label class="toggle-chip smc-chip" title="Fair Value Gaps non comblés (lecture pédagogique)"><input type="checkbox" id="toggleSmcFvg"> <span>FVG</span></label>
+            <label class="toggle-chip smc-chip" title="Cassures de structure BOS / CHoCH (lecture pédagogique)"><input type="checkbox" id="toggleSmcBos"> <span>BOS / CHoCH</span></label>
+            <label class="toggle-chip smc-chip" title="Seuil d'invalidation structurel (lecture pédagogique)"><input type="checkbox" id="toggleSmcInv"> <span>Invalidation</span></label>
+            <button type="button" class="prism-help-btn" data-prism-help="smcLayers" aria-label="Comprendre les calques Chartisme et SMC">?</button>
+          </div>
+          <span id="smcStatusText" class="smc-status">Lecture pédagogique · Activer un calque SMC</span>
+        </div>
+
         <div class="charts-stack" id="chartsStack">
           <div id="mainChartWrap" class="main-chart-wrap">
             <div id="mainChart" class="chart-canvas"></div>
@@ -260,7 +273,7 @@
             </div>
           </div>
           <div class="rsi-header" id="rsiHeaderBar">
-            <span class="rsi-title">RSI (14) Couleurs · v4.3</span>
+            <span class="rsi-title">RSI (14) Couleurs · v4.3</span><button type="button" class="prism-help-btn" data-prism-help="rsi" aria-label="Comprendre le RSI Couleurs">?</button>
             <span id="rsiReadout" class="rsi-val">—</span>
             <button type="button" id="divToggleBtn" class="div-chip active" title="Divergences régulières Bull / Bear">Div</button><button type="button" id="divHiddenBtn" class="div-chip" title="Divergences cachées H Bull / H Bear">Cachées</button><span id="divLastBadge" class="div-last">Dernière div : —</span><span class="rsi-legend">Zones 70 / 50 / 30 · Orange ≥70 ou ≤30</span>
           </div>
@@ -869,10 +882,111 @@
 
         <!-- TAB 1: PRISM / N55 / MTF / FUNDING -->
         <div class="tab-pane active" id="tab-prism" role="tabpanel">
+          <!-- MODULE 2 (v1.2.0) : INDICE DE PRESSION PRISM CLIQUABLE -->
+          <div class="card v120-card" id="v120PressureCard">
+            <div class="card-head">
+              <div class="v120-title-wrap">
+                <h2>Indice de Pression PRISM</h2>
+                <button type="button" class="prism-help-btn" data-prism-help="pressure" aria-label="Comprendre l'Indice de Pression PRISM">?</button>
+              </div>
+              <span id="v120PressureRegime" class="status-tag neutral">—</span>
+            </div>
+            <div class="v120-pressure-top">
+              <div class="v120-pressure-score" id="v120PressureScore">— / 100</div>
+              <div class="v120-pressure-gauge" aria-hidden="true">
+                <div class="v120-pressure-fill" id="v120PressureGaugeFill" style="width:0%"></div>
+              </div>
+            </div>
+            <div class="v120-pillars" id="v120PressurePillars"></div>
+            <p class="card-note">Clique sur un pilier pour déplier la source publique, l'explication simple et son mini-historique 7 jours. Lecture pédagogique uniquement.</p>
+          </div>
+
+          <!-- MODULE 1 (v1.2.0) : SIMULATEUR DE RISQUE INTERACTIF -->
+          <div class="card v120-card" id="v120RiskSimCard">
+            <div class="card-head">
+              <div class="v120-title-wrap">
+                <h2>Simulateur de risque interactif</h2>
+                <button type="button" class="prism-help-btn" data-prism-help="riskSim" aria-label="Comprendre le simulateur de risque">?</button>
+              </div>
+              <button type="button" id="rsSyncLiveBtn" class="btn-mini" title="Pré-remplir avec le dernier prix OKX">↻ Prix live</button>
+            </div>
+            <div class="v120-sim-grid">
+              <div class="v120-sim-row">
+                <label for="rsEntryNum">Prix d'entrée ($)</label>
+                <div class="v120-sim-inputs">
+                  <input type="range" id="rsEntryRange" min="1000" max="150000" step="1" value="45388" aria-label="Curseur prix d'entrée">
+                  <input type="number" id="rsEntryNum" step="any" value="45388">
+                </div>
+              </div>
+              <div class="v120-sim-row">
+                <label for="rsStopNum">Prix du Stop ($)</label>
+                <div class="v120-sim-inputs">
+                  <input type="range" id="rsStopRange" min="1000" max="150000" step="1" value="44480" aria-label="Curseur prix du stop">
+                  <input type="number" id="rsStopNum" step="any" value="44480">
+                </div>
+              </div>
+              <div class="v120-sim-row">
+                <label class="v120-opt-label"><input type="checkbox" id="rsTargetToggle" checked> <span>Objectif pédagogique ($)</span></label>
+                <div class="v120-sim-inputs" id="rsTargetControls">
+                  <input type="range" id="rsTargetRange" min="1000" max="150000" step="1" value="47200" aria-label="Curseur objectif pédagogique">
+                  <input type="number" id="rsTargetNum" step="any" value="47200">
+                </div>
+              </div>
+              <div class="v120-sim-row-2">
+                <div class="v120-sim-row">
+                  <label for="rsMarginNum">Marge (USDC)</label>
+                  <div class="v120-sim-inputs">
+                    <input type="range" id="rsMarginRange" min="10" max="5000" step="10" value="500" aria-label="Curseur marge USDC">
+                    <input type="number" id="rsMarginNum" min="0" step="10" value="500">
+                  </div>
+                </div>
+                <div class="v120-sim-row">
+                  <label for="rsLevNum">Levier (1×–10×)</label>
+                  <div class="v120-sim-inputs">
+                    <input type="range" id="rsLevRange" min="1" max="10" step="1" value="1" aria-label="Curseur levier">
+                    <input type="number" id="rsLevNum" min="1" max="10" step="1" value="1">
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="v120-kpi-grid">
+              <div class="v120-kpi"><span>Risque au stop</span><strong id="rsOutRiskUsdc" class="v120-kpi-val">—</strong></div>
+              <div class="v120-kpi"><span>Écart entrée ↔ stop</span><strong id="rsOutStopPct" class="v120-kpi-val">—</strong></div>
+              <div class="v120-kpi"><span>Ratio Gain / Risque</span><strong id="rsOutRR" class="v120-kpi-val">—</strong></div>
+              <div class="v120-kpi"><span>Seuil d'invalidation</span><strong id="rsOutInvDist" class="v120-kpi-val">—</strong></div>
+            </div>
+            <div id="rsAlerts" class="v120-alerts"></div>
+          </div>
+
+          <!-- MODULE 3 (v1.2.0) : SUPERPOSITION MULTI-ACTIFS (BASE 100) -->
+          <div class="card v120-card" id="v120MultiAssetCard">
+            <div class="card-head">
+              <div class="v120-title-wrap">
+                <h2>Superposition multi-actifs (Base 100)</h2>
+                <button type="button" class="prism-help-btn" data-prism-help="multiAsset" aria-label="Comprendre la superposition multi-actifs">?</button>
+              </div>
+              <div class="pill-group v120-h-pills" role="group" aria-label="Fenêtre multi-actifs">
+                <button type="button" class="pill" data-ma-horizon="7">7 j</button>
+                <button type="button" class="pill active" data-ma-horizon="14">14 j</button>
+              </div>
+            </div>
+            <div class="v120-ma-toggles" role="group" aria-label="Actifs à superposer">
+              <button type="button" class="pill active" data-ma-asset="btc" aria-pressed="true"><i class="v120-dot" style="background:#FFB454"></i>BTC</button>
+              <button type="button" class="pill active" data-ma-asset="eth" aria-pressed="true"><i class="v120-dot" style="background:#5FA8FF"></i>ETH</button>
+              <button type="button" class="pill active" data-ma-asset="nasdaq" aria-pressed="true"><i class="v120-dot" style="background:#22C55E"></i>Nasdaq</button>
+              <button type="button" class="pill" data-ma-asset="dxy" aria-pressed="false"><i class="v120-dot" style="background:#EC94AB"></i>DXY</button>
+              <button type="button" class="pill" data-ma-asset="dfii10" aria-pressed="false"><i class="v120-dot" style="background:#A78BFA"></i>Taux réels 10A</button>
+            </div>
+            <div id="v120MultiAssetChart" class="v120-ma-chart">
+              <div class="daily-empty">Chargement des séries publiques…</div>
+            </div>
+            <div id="v120MultiAssetTooltip" class="v120-ma-tooltip"></div>
+            <p class="card-note" id="v120MultiAssetSources">Sources publiques vérifiées en cours de chargement…</p>
+          </div>
           <!-- RADAR OBJECTIF DE CONDITIONS PRISM -->
           <div class="card radar-card" id="radarCard">
             <div class="card-head">
-              <h2>Radar conditions PRISM</h2>
+              <div class="v120-title-wrap"><h2>Radar conditions PRISM</h2><button type="button" class="prism-help-btn" data-prism-help="radar" aria-label="Comprendre le Radar PRISM">?</button></div>
               <div class="radar-scores">
                 <span id="radarBullScore" class="status-tag bull">H 0/5</span>
                 <span id="radarBearScore" class="status-tag bear">B 0/5</span>
@@ -910,7 +1024,7 @@
           <!-- ÉTAT N55 4H -->
           <div class="card">
             <div class="card-head">
-              <h2>ÉTAT N55 · 4H (v1.4d)</h2>
+              <div class="v120-title-wrap"><h2>ÉTAT N55 · 4H (v1.4d)</h2><button type="button" class="prism-help-btn" data-prism-help="n55" aria-label="Comprendre ÉTAT N55">?</button></div>
               <span id="n55PosBadge" class="status-tag neutral">—</span>
             </div>
             <div class="kv-grid">
@@ -927,7 +1041,7 @@
           <!-- SYNTHÈSE MTF & RETOURNEMENT MTF v3 (5 UT) -->
           <div class="card" id="retMtfCard">
             <div class="card-head">
-              <h2>Retournement MTF (v3 · 5 UT)</h2>
+              <div class="v120-title-wrap"><h2>Retournement MTF (v3 · 5 UT)</h2><button type="button" class="prism-help-btn" data-prism-help="mtf" aria-label="Comprendre Retournement MTF">?</button></div>
               <span id="mtfGlobalBadge" class="status-tag neutral">—</span>
             </div>
             <div class="table-wrap">
@@ -959,7 +1073,7 @@
           <!-- FUNDING RATE v2 (courbe historique + seuils ±0,01 % / ±0,05 %) -->
           <div class="card" id="fundingV2Card">
             <div class="card-head">
-              <h2>Funding Rate (v2 · 8 h)</h2>
+              <div class="v120-title-wrap"><h2>Funding Rate (v2 · 8 h)</h2><button type="button" class="prism-help-btn" data-prism-help="funding" aria-label="Comprendre le Funding Rate">?</button></div>
               <span id="fundingAlertBadge" class="status-tag neutral">—</span>
             </div>
             <div class="funding-main">
@@ -986,7 +1100,7 @@
           <!-- FRÉQUENCE HISTORIQUE CONSTATÉE (v0.7.0 — strictement neutre, garde-fous Victor) -->
           <div class="card freq-hist-card" id="freqHistCard">
             <div class="card-head">
-              <h2>Fréquence historique constatée</h2>
+              <div class="v120-title-wrap"><h2>Fréquence historique constatée</h2><button type="button" class="prism-help-btn" data-prism-help="freqHist" aria-label="Comprendre la fréquence historique">?</button></div>
               <div class="pill-group freq-h-pills" id="freqHorizonPills" role="group" aria-label="Horizon fixe">
                 <button type="button" class="pill active" data-h="3">3 bougies</button>
                 <button type="button" class="pill" data-h="5">5 bougies</button>
@@ -1002,7 +1116,7 @@
           <!-- FILTRE HORAIRE v4.3 -->
           <div class="card">
             <div class="card-head">
-              <h2>Filtre horaire · Sessions (v4.3)</h2>
+              <div class="v120-title-wrap"><h2>Filtre horaire · Sessions (v4.3)</h2><button type="button" class="prism-help-btn" data-prism-help="sessions" aria-label="Comprendre le filtre horaire">?</button></div>
               <span id="sessionDetailBadge" class="status-tag neutral">—</span>
             </div>
             <div class="sessions-list">
@@ -1012,6 +1126,12 @@
               <div class="session-item" data-sess="4"><span>Asie (7j/7)</span><span class="sess-time">01h00–09h00 Paris</span></div>
               <div class="session-item" data-sess="5"><span>Nuit (7j/7)</span><span class="sess-time">22h00–01h00 Paris</span></div>
             </div>
+          </div>
+          <!-- CHARTE & MENTIONS LÉGALES PRISM (v1.2.0) -->
+          <div class="card v120-compliance-card" id="prismComplianceCard">
+            <div class="v120-charter-line"><strong>0 VIP • 0 lien affilié • 0 signal</strong> · <em>Comprendre avant d'agir.</em></div>
+            <p class="card-note">Outil 100 % pédagogique et lecture objective sur données publiques (Prism Trading n'est pas affilié à OKX). Aucun conseil en investissement, aucun signal d'achat ou de vente.</p>
+            <p class="v120-risk-warning">Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu'à la totalité du capital.</p>
           </div>
         </div>
 
@@ -1417,13 +1537,14 @@
   </div>
 
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
-  <script src="freq_hist.js?v=1.1.0"></script>
-  <script src="lotb.js?v=1.1.0"></script>
-  <script src="v070.js?v=1.1.0"></script>
-  <script src="v080.js?v=1.1.0"></script>
-  <script src="v090.js?v=1.1.0"></script>
-  <script src="v100.js?v=1.1.0"></script>
-  <script src="app.js?v=1.1.0"></script>
-  <script src="v110.js?v=1.1.0"></script>
+  <script src="freq_hist.js?v=1.2.0"></script>
+  <script src="lotb.js?v=1.2.0"></script>
+  <script src="v070.js?v=1.2.0"></script>
+  <script src="v080.js?v=1.2.0"></script>
+  <script src="v090.js?v=1.2.0"></script>
+  <script src="v100.js?v=1.2.0"></script>
+  <script src="app.js?v=1.2.0"></script>
+  <script src="v110.js?v=1.2.0"></script>
+  <script src="v120.js?v=1.2.0"></script>
 </body>
 </html>
