@@ -19,7 +19,7 @@
 }(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  const VERSION = "1.3.0";
+  const VERSION = "1.4.0";
   const OKX_NON_AFFILIATION = "PRISM Trading n'est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données.";
   const RISK_WARNING = "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu'à la totalité du capital.";
 
@@ -27,7 +27,7 @@
     checklist: "prism_v130_morning_checklist",
     mirror: "prism_v130_journal_mirror",
     budget: "prism_v130_risk_budget",
-    journal: "prism_journal_v02",
+    journal: "prism_v02_journal",
     econManual: "prism_v130_econ_manual"
   };
 
@@ -901,6 +901,9 @@
       }, entry);
       list.unshift(full);
       safeStorageSet(STORAGE.journal, JSON.stringify(list));
+      if (window.PrismCloudSync && typeof window.PrismCloudSync.pushEntryToCloud === "function" && window.PrismCloudSync.getSyncKey().length >= 24) {
+        window.PrismCloudSync.pushEntryToCloud(full).catch(() => {});
+      }
       const badge = $("journalCountBadge");
       if (badge) badge.textContent = String(list.length);
       if (typeof window.__prismRefreshJournal === "function") {

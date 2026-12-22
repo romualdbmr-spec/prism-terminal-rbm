@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>PRISM Terminal · v1.3.0 (OKX)</title>
+  <title>PRISM Terminal · v1.4.0 (OKX)</title>
   <meta name="description" content="Terminal graphique crypto temps réel OKX — Indicateurs PRISM, ÉTAT N55, MTF, Funding, Garde-fou et Replay.">
   <meta name="theme-color" content="#0B111A">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,8 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="logo-prism.svg">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=1.3.0">
+  <link rel="stylesheet" href="styles.css?v=1.4.0">
+  <link rel="stylesheet" href="ui_v140.css?v=1.4.0">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -23,7 +24,7 @@
         <img src="logo-prism.svg" alt="Logo PRISM" class="brand-logo" width="32" height="32">
         <div class="brand-text">
           <span class="brand-title">PRISM Terminal</span>
-          <span class="brand-sub">v1.3.0 · Lecture seule OKX · 0 VIP · 0 lien affilié · 0 signal</span>
+          <span class="brand-sub">v1.4.0 · Lecture seule OKX · 0 VIP · 0 lien affilié · 0 signal</span>
         </div>
       </div>
 
@@ -87,7 +88,7 @@
       </div>
     </header>
 
-    <!-- HORLOGE DES SÉANCES MONDIALES (v1.3.0 — Europe/Paris) -->
+    <!-- HORLOGE DES SÉANCES MONDIALES (Europe/Paris) -->
     <section id="v130WorldSessionsBar" class="v130-sessions-bar" aria-label="Horloge des séances mondiales (heure de Paris)">
       <div class="ws-clock-pill">🕒 <strong id="wsParisClock">--:--:-- · Paris</strong></div>
       <div class="ws-sessions-list">
@@ -98,10 +99,10 @@
       <span id="wsOverlapBadge" class="ws-overlap-badge">Chevauchement Londres–NY : 14h30–17h30 Paris</span>
     </section>
 
-    <!-- BANDEAU SOURCE ACTIF (v1.3.0 — Multi-classes d'actifs, lecture seule) -->
+    <!-- BANDEAU SOURCE ACTIF (Multi-classes d'actifs, lecture seule) -->
     <div id="v130AssetSourceBar" class="v130-source-bar hidden" role="status" aria-live="polite"></div>
 
-    <!-- CHECK-LIST MATIN INTÉGRÉE (v1.3.0 — 3 voyants + liaison auto calendrier macro) -->
+    <!-- CHECK-LIST MATIN INTÉGRÉE (3 voyants + liaison auto calendrier macro) -->
     <section id="morningChecklistBar" class="v130-mc-bar hidden" aria-label="Check-list Matin (3 voyants)">
       <div class="v130-mc-head">
         <div>
@@ -131,7 +132,7 @@
       <div id="mcArchiveHint" class="small-muted"></div>
     </section>
 
-    <!-- MODE ENTRAÎNEMENT À FROID (v1.3.0 — masquage bougies futures, 0 ordre réel) -->
+    <!-- MODE ENTRAÎNEMENT À FROID (masquage bougies futures, 0 ordre réel) -->
     <section id="coldTrainPanel" class="v130-cold-panel hidden" aria-label="Mode Entraînement à froid">
       <div class="v130-cold-top">
         <div class="v130-cold-title">
@@ -338,7 +339,7 @@
           </div>
         </div>
 
-        <!-- CALQUES CHARTISME & SMC À LA CARTE (v1.3.0 — lecture pédagogique) -->
+        <!-- CALQUES CHARTISME & SMC À LA CARTE (lecture pédagogique) -->
         <div class="smc-toolbar" id="smcLayerBar" aria-label="Calques Chartisme et SMC pédagogiques">
           <div class="smc-toolbar-left">
             <span class="smc-label">SMC (pédag.) :</span>
@@ -483,7 +484,7 @@
           </div>
         </div>
 
-        <!-- TAB PERFORMANCE PRO (v1.3.0 : 100 % local + Import CSV OKX) -->
+        <!-- TAB PERFORMANCE PRO (100 % local + Import CSV OKX) -->
         <div class="tab-pane" id="tab-perf" role="tabpanel">
           <div class="pedagogical-notice">
             Constats statistiques et outil pédagogique — aucun conseil en investissement. Historique clôturé 100 % local (inclus dans la synchro QR) et import CSV OKX sans envoi externe.
@@ -942,7 +943,7 @@
 
         <!-- TAB 1: PRISM / N55 / MTF / FUNDING -->
         <div class="tab-pane active" id="tab-prism" role="tabpanel">
-          <!-- MODULE 2 (v1.3.0) : INDICE DE PRESSION PRISM CLIQUABLE -->
+          <!-- MODULE 2 : INDICE DE PRESSION PRISM CLIQUABLE -->
           <div class="card v120-card" id="v120PressureCard">
             <div class="card-head">
               <div class="v120-title-wrap">
@@ -961,7 +962,7 @@
             <p class="card-note">Clique sur un pilier pour déplier la source publique, l'explication simple et son mini-historique 7 jours. Lecture pédagogique uniquement.</p>
           </div>
 
-          <!-- MODULE 1 (v1.3.0) : SIMULATEUR DE RISQUE INTERACTIF (FRAIS A/R & GLISSEMENT) -->
+          <!-- MODULE 1 : SIMULATEUR DE RISQUE INTERACTIF (FRAIS A/R & GLISSEMENT) -->
           <div class="card v120-card" id="v120RiskSimCard">
             <div class="card-head">
               <div class="v120-title-wrap">
@@ -1035,7 +1036,7 @@
             <div id="rsAlerts" class="v120-alerts"></div>
           </div>
 
-          <!-- BUDGET DE RISQUE HEBDO / MENSUEL (v1.3.0 — protection du capital) -->
+          <!-- BUDGET DE RISQUE HEBDO / MENSUEL (protection du capital) -->
           <div class="card v120-card" id="v130RiskBudgetCard">
             <div class="card-head">
               <h2>Budget de risque hebdo / mensuel</h2>
@@ -1061,7 +1062,7 @@
             <div id="rbAlertBox" class="v120-alert ok">Budget de risque sous contrôle.</div>
           </div>
 
-          <!-- MODULE 3 (v1.3.0) : SUPERPOSITION MULTI-ACTIFS (BASE 100) -->
+          <!-- MODULE 3 : SUPERPOSITION MULTI-ACTIFS (BASE 100) -->
           <div class="card v120-card" id="v120MultiAssetCard">
             <div class="card-head">
               <div class="v120-title-wrap">
@@ -1231,7 +1232,7 @@
               <div class="session-item" data-sess="5"><span>Nuit (7j/7)</span><span class="sess-time">22h00–01h00 Paris</span></div>
             </div>
           </div>
-          <!-- CHARTE & MENTIONS LÉGALES PRISM (v1.3.0) -->
+          <!-- CHARTE & MENTIONS LÉGALES PRISM -->
           <div class="card v120-compliance-card" id="prismComplianceCard">
             <div class="v120-charter-line"><strong>0 VIP • 0 lien affilié • 0 signal</strong> · <em>Comprendre avant d'agir.</em></div>
             <p class="card-note">Outil 100 % pédagogique et lecture objective sur données publiques. PRISM Trading n'est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données. Aucun conseil en investissement, aucune incitation à acheter ou vendre.</p>
@@ -1528,7 +1529,7 @@
 
         <!-- TAB 3: JOURNAL EN 1 CLIC -->
         <div class="tab-pane" id="tab-journal" role="tabpanel">
-          <!-- COMPARATEUR 08h30 vs 20h30 (v1.3.0 — discipline & processus) -->
+          <!-- COMPARATEUR 08h30 vs 20h30 (discipline & processus) -->
           <div class="card v130-mirror-card" id="v130JournalMirrorCard">
             <div class="card-head">
               <h2>Comparateur « 08h30 vs 20h30 »</h2>
@@ -1653,7 +1654,7 @@
             <p class="card-note">Tracés, positions, journal, favoris, drapeaux, surveillance active, annonces éco et préférences, dans un seul fichier gardé sur ton appareil.</p>
           </div>
         </div>
-        <!-- TAB CALENDRIER ÉCONOMIQUE INTERACTIF (v1.3.0) -->
+        <!-- TAB CALENDRIER ÉCONOMIQUE INTERACTIF -->
         <div class="tab-pane" id="tab-calendar" role="tabpanel">
           <div class="card" id="v130EconCard">
             <div class="card-head">
@@ -1729,15 +1730,17 @@
   </div>
 
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
-  <script src="freq_hist.js?v=1.3.0"></script>
-  <script src="lotb.js?v=1.3.0"></script>
-  <script src="v070.js?v=1.3.0"></script>
-  <script src="v080.js?v=1.3.0"></script>
-  <script src="v090.js?v=1.3.0"></script>
-  <script src="v100.js?v=1.3.0"></script>
-  <script src="app.js?v=1.3.0"></script>
-  <script src="v110.js?v=1.3.0"></script>
-  <script src="v130.js?v=1.3.0"></script>
-  <script src="v120.js?v=1.3.0"></script>
+  <script src="freq_hist.js?v=1.4.0"></script>
+  <script src="lotb.js?v=1.4.0"></script>
+  <script src="v070.js?v=1.4.0"></script>
+  <script src="v080.js?v=1.4.0"></script>
+  <script src="v090.js?v=1.4.0"></script>
+  <script src="v100.js?v=1.4.0"></script>
+  <script src="app.js?v=1.4.0"></script>
+  <script src="v110.js?v=1.4.0"></script>
+  <script src="v130.js?v=1.4.0"></script>
+  <script src="v120.js?v=1.4.0"></script>
+  <script src="ui_v140.js?v=1.4.0"></script>
+  <script src="cloud_sync_v140.js?v=1.4.0"></script>
 </body>
 </html>

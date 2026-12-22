@@ -8,7 +8,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "1.3.0";
+  const VERSION = "1.4.0";
   const OKX_REST = "https://www.okx.com/api/v5";
 
   const $ = (id) => document.getElementById(id);

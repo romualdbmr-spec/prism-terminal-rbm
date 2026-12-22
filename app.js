@@ -3172,22 +3172,38 @@
     document.getElementById("journalCountBadge").textContent = String(list.length);
     const box = document.getElementById("journalList");
     if (!list.length) {
-      box.innerHTML = '<p class="empty-msg">Aucune entrée enregistrée pour le moment.</p>';
+      box.textContent = "";
+      const emptyP = document.createElement("p");
+      emptyP.className = "empty-msg";
+      emptyP.textContent = "Aucune entrée enregistrée pour le moment.";
+      box.appendChild(emptyP);
       return;
     }
-    box.innerHTML = "";
+    box.textContent = "";
     for (const item of list) {
       const div = document.createElement("div");
       div.className = "journal-entry";
-      div.innerHTML = `
-        <div class="journal-entry-head">
-          <span>${item.action} · ${item.side} · ${item.instId.split("-")[0]} (${item.tf})</span>
-          <button class="btn-mini danger" data-del-j="${item.id}" title="Supprimer">×</button>
-        </div>
-        <div class="journal-entry-meta">${item.dateParis} · Px ${item.price} · RSI ${item.rsi} · ${item.mtf} · FR ${item.funding} · Risque ${item.riskEur} · R/R ${item.rr}</div>
-        <p class="journal-entry-reason"></p>
-      `;
-      div.querySelector(".journal-entry-reason").textContent = item.reason;
+      const J = (v) => (v === undefined || v === null ? "" : String(v));
+      const head = document.createElement("div");
+      head.className = "journal-entry-head";
+      const headSpan = document.createElement("span");
+      headSpan.textContent = J(item.action) + " · " + J(item.side) + " · " + J(item.instId).split("-")[0] + " (" + J(item.tf) + ")";
+      const delBtn = document.createElement("button");
+      delBtn.className = "btn-mini danger";
+      delBtn.title = "Supprimer";
+      delBtn.textContent = "×";
+      delBtn.dataset.delJ = String(item.id || "");
+      head.appendChild(headSpan);
+      head.appendChild(delBtn);
+      const meta = document.createElement("div");
+      meta.className = "journal-entry-meta";
+      meta.textContent = J(item.dateParis) + " · Px " + J(item.price) + " · RSI " + J(item.rsi) + " · " + J(item.mtf) + " · FR " + J(item.funding) + " · Risque " + J(item.riskEur) + " · R/R " + J(item.rr);
+      const reasonP = document.createElement("p");
+      reasonP.className = "journal-entry-reason";
+      reasonP.textContent = J(item.reason);
+      div.appendChild(head);
+      div.appendChild(meta);
+      div.appendChild(reasonP);
       if (item.thumb && typeof item.thumb === "string" && item.thumb.startsWith("data:image/")) {
         const tw = document.createElement("div");
         tw.className = "journal-thumb-wrap";
@@ -3198,7 +3214,7 @@
         const dl = document.createElement("a");
         dl.className = "btn-mini";
         dl.href = item.thumb;
-        dl.download = `prism_${item.instId}_${item.id}.jpg`;
+        dl.download = ("prism_" + String(item.instId || "") + "_" + String(item.id || "") + ".jpg").replace(/[^A-Za-z0-9_.-]/g, "_");
         dl.textContent = "⬇ Télécharger capture";
         tw.appendChild(img);
         tw.appendChild(dl);
@@ -3208,7 +3224,12 @@
     }
     box.querySelectorAll("[data-del-j]").forEach(btn => {
       btn.addEventListener("click", () => {
-        saveJournal(getJournal().filter(e => e.id !== btn.dataset.delJ));
+        const current = getJournal();
+        const target = current.find(e => String(e.id) === String(btn.dataset.delJ));
+        saveJournal(current.filter(e => String(e.id) !== String(btn.dataset.delJ)));
+        if (target && target.cloudId && window.PrismCloudSync && typeof window.PrismCloudSync.deleteFromCloud === "function" && window.PrismCloudSync.getSyncKey().length >= 24) {
+          window.PrismCloudSync.deleteFromCloud(target.cloudId).catch(() => {});
+        }
       });
     });
   }
@@ -3620,6 +3641,9 @@
       };
       list.unshift(entry);
       saveJournal(list);
+      if (window.PrismCloudSync && typeof window.PrismCloudSync.pushEntryToCloud === "function" && window.PrismCloudSync.getSyncKey().length >= 24) {
+        window.PrismCloudSync.pushEntryToCloud(entry).catch(() => {});
+      }
       document.getElementById("jReason").value = "";
     });
 
@@ -6036,7 +6060,7 @@
 
     // Funding info already fetched in state.funding
     const fRate = state.funding ? Number(state.funding.fundingRate ?? state.funding.rate) : NaN;
-    const fNext = state.funding ? Number(state.funding.nextFundingTime ?? state.funding.nextTime) : NaN;
+    const fNext = state.funding ? Number(state.funding.fundingTime ?? state.funding.nextFundingTime ?? state.funding.nextTime) : NaN;
     if (Number.isFinite(fRate)) {
       const pct = fRate * 100;
       setT("derivFundingNow", (pct >= 0 ? "+" : "") + fmtNum(pct, 4) + " %");
@@ -7066,7 +7090,7 @@
         "15m": V9.detectCandleTrend(c15)
       };
       const fundingRate = funding ? Number(funding.fundingRate ?? funding.rate) : null;
-      const nextFundingTime = funding ? Number(funding.nextFundingTime ?? funding.nextTime) : null;
+      const nextFundingTime = funding ? Number(funding.fundingTime ?? funding.nextFundingTime ?? funding.nextTime) : null;
 
       return V9.computePositionDiagnostic(pos, { lastPrice, trends, fundingRate, nextFundingTime }, { ceilingEur: 100 });
     }));

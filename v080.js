@@ -229,8 +229,8 @@
     const fRate = funding && Number.isFinite(Number(funding.fundingRate ?? funding.rate))
       ? Number(funding.fundingRate ?? funding.rate) * 100
       : null;
-    const fNextMs = funding && Number.isFinite(Number(funding.nextFundingTime ?? funding.nextTime))
-      ? Number(funding.nextFundingTime ?? funding.nextTime)
+    const fNextMs = funding && Number.isFinite(Number(funding.fundingTime ?? funding.nextFundingTime ?? funding.nextTime))
+      ? Number(funding.fundingTime ?? funding.nextFundingTime ?? funding.nextTime)
       : null;
     const nextFundingParis = formatParisHM(fNextMs);
 

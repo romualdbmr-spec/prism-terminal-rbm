@@ -327,7 +327,7 @@
     const rawRate = funding ? Number(funding.fundingRate ?? funding.rate) : NaN;
     const fundingRate = Number.isFinite(rawRate) ? rawRate : null;
     const fundingRatePct = fundingRate !== null ? fundingRate * 100 : null;
-    const nextFundingMs = funding ? Number(funding.nextFundingTime ?? funding.nextTime) : NaN;
+    const nextFundingMs = funding ? Number(funding.fundingTime ?? funding.nextFundingTime ?? funding.nextTime) : NaN;
     const nextFundingParis = Number.isFinite(nextFundingMs) && nextFundingMs > 0 ? formatParisHM(nextFundingMs) : "—";
 
     // Open Interest
