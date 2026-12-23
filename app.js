@@ -3637,6 +3637,10 @@
       };
       savePositions(map);
       renderPositionOnChart();
+      // v1.6.1 (R2) : horodate la position et lève une éventuelle suppression locale (tombstone).
+      if (window.PrismCloudSync && typeof window.PrismCloudSync.markPositionSaved === "function") {
+        window.PrismCloudSync.markPositionSaved(state.instId);
+      }
       if (window.PrismCloudSync && typeof window.PrismCloudSync.pushPositionToCloud === "function" && window.PrismCloudSync.getSyncKey().length >= 24) {
         window.PrismCloudSync.pushPositionToCloud(state.instId, map[state.instId]).catch(() => {});
       }
@@ -3647,6 +3651,10 @@
       delete map[removedInst];
       savePositions(map);
       loadPositionInputsForAsset();
+      // v1.6.1 (R1/R2) : tombstone local même hors-ligne, pour ne pas réimporter la position.
+      if (window.PrismCloudSync && typeof window.PrismCloudSync.markPositionDeleted === "function") {
+        window.PrismCloudSync.markPositionDeleted(removedInst);
+      }
       if (window.PrismCloudSync && typeof window.PrismCloudSync.deletePositionFromCloud === "function" && window.PrismCloudSync.getSyncKey().length >= 24) {
         window.PrismCloudSync.deletePositionFromCloud(removedInst).catch(() => {});
       }
@@ -5641,6 +5649,7 @@
       let data = JSON.parse(txt);
       if (!Array.isArray(data)) data = [data];
       const map = getSavedPositions();
+      const importedInstIds = [];
       let first = null;
       const okTf = ["1m","5m","15m","1H","4H","1D","1W"];
       for (const p of data) {
@@ -5649,9 +5658,14 @@
         if (!Number.isFinite(entry) || entry <= 0) continue;
         const num = (v) => (v !== undefined && v !== null && v !== "" && Number.isFinite(Number(v))) ? Number(v) : null;
         map[p.instId] = { side: String(p.side || "LONG").toUpperCase() === "SHORT" ? "SHORT" : "LONG", entry, stop: num(p.stop), tp: num(p.tp), margin: num(p.margin), leverage: num(p.leverage !== undefined ? p.leverage : p.lev) || 1, liq: num(p.liq) };
+        importedInstIds.push(p.instId);
         if (!first) first = { instId: p.instId, tf: okTf.includes(p.tf) ? p.tf : null };
       }
       if (first) savePositions(map);
+      // v1.6.1 (R2) : horodate les positions importées et lève une éventuelle suppression locale.
+      if (first && window.PrismCloudSync && typeof window.PrismCloudSync.markPositionSaved === "function") {
+        importedInstIds.forEach((id) => window.PrismCloudSync.markPositionSaved(id));
+      }
       return first;
     } catch (e) {
       console.warn("Import #pos= ignoré", e && e.message);
@@ -7362,6 +7376,14 @@
         saveClosedTrades(list);
         delete map[inst];
         savePositions(map);
+        // v1.6.1 (R1) : suppression Cloud + tombstone local, sinon la synchro suivante réimporte la position clôturée.
+        const cloudApi = window.PRISMCloudSync || window.PrismCloudSync;
+        if (cloudApi && typeof cloudApi.markPositionDeleted === "function") {
+          cloudApi.markPositionDeleted(inst);
+        }
+        if (cloudApi && typeof cloudApi.deletePositionFromCloud === "function" && cloudApi.getSyncKey().length >= 24) {
+          cloudApi.deletePositionFromCloud(inst).catch(() => {});
+        }
         loadPositionInputsForAsset();
         updateExpressCheckUI();
         refreshPositionsDiagnostics();

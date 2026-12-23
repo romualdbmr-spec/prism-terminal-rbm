@@ -1,5 +1,5 @@
 /**
- * PRISM Terminal v1.6.0 — Interface Risque cumulé, Stress-Test, Mètre ATR, Score de Robustesse & Filtre Journal
+ * PRISM Terminal v1.6.1 — Interface Risque cumulé, Stress-Test, Mètre ATR, Score de Robustesse & Filtre Journal
  *
  * 100 % descriptif, 0 signal, 0 conseil en investissement.
  * Comprendre avant d'agir · 0 VIP • 0 lien affilié • 0 signal
@@ -232,6 +232,16 @@
     });
   }
 
+  // v1.6.1 (R4/R5) : alertes descriptives — levier > 1×, positions sans stop, stop du mauvais côté.
+  function renderAlertsHtml(summary) {
+    const alerts = Array.isArray(summary && summary.alerts) ? summary.alerts : [];
+    if (!alerts.length) return "";
+    return '<ul class="v160-alert-list" aria-label="Alertes descriptives du risque cumulé">' + alerts.map((a) => {
+      const cls = a.severity === "danger" ? "v160-alert-danger" : "v160-alert-warn";
+      return '<li class="v160-alert ' + cls + '">⚠ ' + esc(a.text) + '</li>';
+    }).join("") + '</ul>';
+  }
+
   function renderGuardBanner(summary, robustness) {
     const el = document.getElementById("v160GuardBanner");
     if (!el) return;
@@ -253,10 +263,11 @@
       '<div class="card-head"><h2>Bandeau Risque &amp; Liquidation · v1.6</h2>' + alertBadge + '</div>',
       '<div class="v160-kpi-grid">',
       '  <div class="v160-kpi"><span class="v160-kpi-label">Exposition</span><span class="v160-kpi-val">' + esc(fmtUsdc(summary.totalExposureUsdc)) + '</span><span class="v160-kpi-sub">Marge : ' + esc(fmtUsdc(summary.totalMarginUsdc)) + '</span></div>',
-      '  <div class="v160-kpi ' + (summary.overCap ? "is-danger" : "is-ok") + '"><span class="v160-kpi-label">Risque cumulé SL</span><span class="v160-kpi-val">' + esc(fmtUsdc(summary.totalRiskUsdc)) + '</span><span class="v160-kpi-sub">Plafond : ' + esc(fmtUsdc(summary.riskCapUsdc)) + '</span></div>',
+      '  <div class="v160-kpi ' + (summary.overCap ? "is-danger" : "is-ok") + '"><span class="v160-kpi-label">' + esc(summary.riskNetLabel || "Risque cumulé estimé (frais 0,12 % A/R inclus, hors glissement)") + '</span><span class="v160-kpi-val">' + esc(fmtUsdc(summary.totalRiskNetUsdc)) + '</span><span class="v160-kpi-sub">Brut SL : ' + esc(fmtUsdc(summary.totalRiskUsdc)) + ' · Frais est. : ' + esc(fmtUsdc(summary.totalFeesEstUsdc)) + ' · Plafond : ' + esc(fmtUsdc(summary.riskCapUsdc)) + ' · ' + esc(summary.riskFrameworkLabel || "Cadre PRISM : 1 % / trade · 3 % cumulé") + '</span></div>',
       '  <div class="v160-kpi"><span class="v160-kpi-label">Corrélation</span><span class="v160-kpi-val">' + esc(summary.correlation.concentrationPct + " %") + '</span><span class="v160-kpi-sub">' + esc(summary.correlation.summary) + '</span></div>',
       '  <div class="v160-kpi"><span class="v160-kpi-label">Robustesse</span><span class="v160-kpi-val">' + (robustness.score !== null ? (robustness.score + " / 100") : "—") + '</span><span class="v160-kpi-sub">' + esc(robustness.tier) + '</span></div>',
       '</div>',
+      renderAlertsHtml(summary),
       '<p class="card-note">Détail par position, simulateur Stress-Test et mètre ATR disponibles dans l\u2019onglet <strong>Analyses</strong>.</p>',
     ].join("");
   }
@@ -302,9 +313,10 @@
       '    <span class="v160-kpi-sub">Relevé OKX : ' + esc(uiState.lastFetchLabel) + '</span>',
       '  </div>',
       '  <div class="v160-kpi ' + (summary.overCap ? "is-danger" : "is-ok") + '">',
-      '    <span class="v160-kpi-label">Risque cumulé aux stops</span>',
-      '    <span class="v160-kpi-val">' + esc(fmtUsdc(summary.totalRiskUsdc)) + '</span>',
-      '    <span class="v160-kpi-sub">' + (summary.overCap ? ("Au-dessus du plafond (" + fmtUsdc(summary.riskCapUsdc) + ")") : ("Dans le plafond (" + fmtUsdc(summary.riskCapUsdc) + ")")) + '</span>',
+      '    <span class="v160-kpi-label">' + esc(summary.riskNetLabel || "Risque cumulé estimé (frais 0,12 % A/R inclus, hors glissement)") + '</span>',
+      '    <span class="v160-kpi-val">' + esc(fmtUsdc(summary.totalRiskNetUsdc)) + '</span>',
+      '    <span class="v160-kpi-sub">Brut aux stops : ' + esc(fmtUsdc(summary.totalRiskUsdc)) + ' · Frais est. 0,12 % A/R : ' + esc(fmtUsdc(summary.totalFeesEstUsdc)) + '</span>',
+      '    <span class="v160-kpi-sub">' + (summary.overCap ? ("Au-dessus du plafond (" + fmtUsdc(summary.riskCapUsdc) + ")") : ("Dans le plafond (" + fmtUsdc(summary.riskCapUsdc) + ")")) + ' · ' + summary.positionsWithRisk + '/' + summary.count + ' position(s) comptée(s) dans le cumul</span>',
       '  </div>',
       '  <div class="v160-kpi ' + (summary.correlation.concentrationPct >= 90 && summary.count >= 2 ? "is-warn" : "") + '">',
       '    <span class="v160-kpi-label">Corrélation directionnelle</span>',
@@ -313,12 +325,13 @@
       '  </div>',
       '</div>',
       '<div class="v160-cap-row">',
-      '  <span>Plafond de risque de référence (constat uniquement) :</span>',
+      '  <span>Plafond de risque de référence (constat uniquement) · <strong>' + esc(summary.riskFrameworkLabel || "Cadre PRISM : 1 % / trade · 3 % cumulé") + '</strong> :</span>',
       '  <span class="v160-cap-input-wrap">',
       '    <input type="number" id="v160RiskCapInput" class="v160-cap-input" min="1" step="10" value="' + esc(summary.riskCapUsdc) + '" aria-label="Plafond de risque en USDC"> USDC',
       '    <button type="button" id="v160AtrTfToggle" class="btn-mini" title="Basculer l\u2019horizon ATR (15m / 4H)">ATR ' + esc(uiState.atrTf) + '</button>',
       '  </span>',
       '</div>',
+      renderAlertsHtml(summary),
     ].join("");
 
     // Per-position rows
@@ -340,14 +353,20 @@
       return [
         '<div class="v160-pos-row ' + sevClass + '">',
         '  <div class="v160-pos-top">',
-        '    <span class="v160-pos-title">' + esc(it.instId.replace("-USDT-SWAP", "")) + ' · ' + esc(it.side) + ' ' + esc(it.leverage) + '×</span>',
+        '    <span class="v160-pos-title">' + esc(it.instId.replace("-USDT-SWAP", "")) + ' · ' + esc(it.side) + ' ' + esc(it.leverage) + '×' +
+          (it.leverageAboveLimit ? ' <span class="v160-badge v160-badge-warn">⚠ ' + esc(it.leverageAlertLabel || "Levier > 1× (limite PRISM)") + '</span>' : '') +
+          (it.stopMissing ? ' <span class="v160-badge v160-badge-danger">⚠ Sans stop — risque non borné</span>' : '') +
+          (it.stopWrongSide ? ' <span class="v160-badge v160-badge-danger">⚠ Stop du mauvais côté — risque non borné par ce stop</span>' : '') +
+        '</span>',
         '    <div>' + slLiqBadge + '</div>',
         '  </div>',
         '  <div class="v160-pos-metrics">',
         '    <span>Entrée : <strong>' + esc(fmtPx(it.entry)) + '</strong></span>',
         '    <span>SL : <strong>' + esc(fmtPx(it.stop)) + '</strong> (' + esc(fmtPct(it.entryToStopPct, false)) + ')</span>',
         '    <span>Liq. : <strong>' + esc(fmtPx(it.liq)) + '</strong></span>',
-        '    <span>Risque SL : <strong>' + esc(fmtUsdc(it.riskUsdc)) + '</strong></span>',
+        '    <span>Risque SL brut : <strong>' + (it.riskUnbounded ? 'non borné' : esc(fmtUsdc(it.riskUsdc))) + '</strong></span>',
+        '    <span>Frais est. 0,12 % A/R : <strong>' + esc(fmtUsdc(it.feesEstUsdc)) + '</strong></span>',
+        '    <span>Risque net est. : <strong>' + (it.riskUnbounded ? 'non borné' : esc(fmtUsdc(it.riskNetUsdc))) + '</strong></span>',
         '    <span>Ratio G/R : <strong>' + (it.rr !== null ? esc(it.rr.toFixed(2).replace(".", ",")) : "—") + '</strong></span>',
         '    <span>Prix OKX : <strong>' + esc(fmtPx(it.currentPrice)) + '</strong></span>',
         '  </div>',
@@ -415,7 +434,7 @@
     ].join("");
 
     el.innerHTML = headerHtml + kpiHtml + '<div class="v160-pos-list">' + posRowsHtml + '</div>' + stressHtml + scoreHtml +
-      '<div class="v160-footer-note">' + esc(core.SIGNATURE) + ' · Constat descriptif pur, hors frais et glissement.</div>';
+      '<div class="v160-footer-note">' + esc(core.SIGNATURE) + ' · Constat descriptif pur · frais estimés 0,06 %/côté (0,12 % A/R) inclus dans le risque net, hors glissement.</div>';
 
     bindPanelEvents();
   }

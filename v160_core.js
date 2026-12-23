@@ -1,5 +1,5 @@
 /**
- * PRISM Terminal v1.6.0 — Core de calcul pur (0 DOM, 0 réseau, 100 % descriptif, 0 signal)
+ * PRISM Terminal v1.6.1 — Core de calcul pur (0 DOM, 0 réseau, 100 % descriptif, 0 signal)
  *
  * Modules couverts :
  * 1. Normalisation des positions & métriques par position (exposition, risque au stop, R/R, distance SL → Liquidation)
@@ -20,7 +20,12 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  const VERSION = "1.6.0";
+  const VERSION = "1.6.1";
+  // v1.6.1 (R5) : frais taker estimés 0,06 % par côté = 0,12 % aller-retour de la taille notionnelle.
+  const FEE_RATE_PER_SIDE = 0.0006;
+  const FEE_RATE_ROUND_TRIP = 0.0012;
+  const RISK_FRAMEWORK_LABEL = "Cadre PRISM : 1 % / trade · 3 % cumulé";
+  const LEVERAGE_ALERT_LABEL = "Levier > 1× (limite PRISM)";
   const SIGNATURE = "Comprendre avant d'agir · 0 VIP • 0 lien affilié • 0 signal";
   const DEFAULT_RISK_CAP_USDC = 100;
 
@@ -181,14 +186,26 @@
       }
     }
 
-    let riskUsdc = null;
-    if (pos.stop !== null && pos.sizeUsdc !== null) {
-      if (pos.side === "LONG") {
-        riskUsdc = pos.stop < pos.entry ? ((pos.entry - pos.stop) / pos.entry) * pos.sizeUsdc : 0;
-      } else {
-        riskUsdc = pos.stop > pos.entry ? ((pos.stop - pos.entry) / pos.entry) * pos.sizeUsdc : 0;
-      }
+    // v1.6.1 (R5) : transparence — stop absent / stop du mauvais côté ne sont plus un 0 silencieux.
+    const hasStop = pos.stop !== null;
+    let stopWrongSide = false;
+    if (hasStop) {
+      stopWrongSide = pos.side === "LONG" ? pos.stop >= pos.entry : pos.stop <= pos.entry;
     }
+    const stopMissing = !hasStop;
+
+    let riskUsdc = null;
+    if (hasStop && !stopWrongSide && pos.sizeUsdc !== null) {
+      riskUsdc = pos.side === "LONG"
+        ? ((pos.entry - pos.stop) / pos.entry) * pos.sizeUsdc
+        : ((pos.stop - pos.entry) / pos.entry) * pos.sizeUsdc;
+    }
+
+    // Frais estimés aller-retour (0,12 % de la taille notionnelle), hors glissement.
+    const feesEstUsdc = pos.sizeUsdc !== null ? pos.sizeUsdc * FEE_RATE_ROUND_TRIP : null;
+    const riskNetUsdc = riskUsdc !== null ? riskUsdc + (feesEstUsdc !== null ? feesEstUsdc : 0) : null;
+    const riskUnbounded = stopMissing || stopWrongSide;
+    const leverageAboveLimit = pos.leverage > 1;
 
     let rewardUsdc = null;
     if (pos.tp !== null && pos.sizeUsdc !== null) {
@@ -235,6 +252,13 @@
       stopToLiqPct,
       stopLiqSeverity,
       riskUsdc,
+      feesEstUsdc,
+      riskNetUsdc,
+      stopMissing,
+      stopWrongSide,
+      riskUnbounded,
+      leverageAboveLimit,
+      leverageAlertLabel: leverageAboveLimit ? LEVERAGE_ALERT_LABEL : null,
       rewardUsdc,
       rr,
       latentPnlUsdc,
@@ -264,6 +288,15 @@
     let positionsWithRisk = 0;
     let dangerSlLiqCount = 0;
     let warnSlLiqCount = 0;
+    let positionsWithoutStop = 0;
+    let positionsStopWrongSide = 0;
+    let positionsRiskUnknownSize = 0;
+    let positionsLeverageAbove1 = 0;
+    let totalFeesEstUsdc = 0;
+    let totalRiskNetUsdc = 0;
+    const leverageAbove1InstIds = [];
+    const withoutStopInstIds = [];
+    const stopWrongSideInstIds = [];
 
     for (const pos of normalized) {
       const m = computePositionMetrics(pos, {
@@ -279,6 +312,23 @@
       if (m.riskUsdc !== null) {
         totalRiskUsdc += m.riskUsdc;
         positionsWithRisk++;
+        totalRiskNetUsdc += m.riskNetUsdc !== null ? m.riskNetUsdc : m.riskUsdc;
+        if (m.feesEstUsdc !== null) totalFeesEstUsdc += m.feesEstUsdc;
+      } else if (m.stop !== null && !m.stopWrongSide) {
+        // Stop valide mais taille/marge inconnue : risque non chiffrable.
+        positionsRiskUnknownSize++;
+      }
+      if (m.stopMissing) {
+        positionsWithoutStop++;
+        withoutStopInstIds.push(m.instId);
+      }
+      if (m.stopWrongSide) {
+        positionsStopWrongSide++;
+        stopWrongSideInstIds.push(m.instId);
+      }
+      if (m.leverageAboveLimit) {
+        positionsLeverageAbove1++;
+        leverageAbove1InstIds.push(m.instId);
       }
       if (m.stopLiqSeverity === "danger") dangerSlLiqCount++;
       else if (m.stopLiqSeverity === "warn") warnSlLiqCount++;
@@ -313,7 +363,45 @@
       }
     }
 
-    const riskVsCapRatio = riskCapUsdc > 0 ? totalRiskUsdc / riskCapUsdc : null;
+    const riskVsCapRatio = riskCapUsdc > 0 ? totalRiskNetUsdc / riskCapUsdc : null;
+
+    const alerts = [];
+    if (positionsWithoutStop > 0) {
+      alerts.push({
+        key: "noStop",
+        severity: "danger",
+        count: positionsWithoutStop,
+        instIds: withoutStopInstIds,
+        text: positionsWithoutStop + " position(s) sans stop — risque non borné (exclu du cumul)",
+      });
+    }
+    if (positionsStopWrongSide > 0) {
+      alerts.push({
+        key: "stopWrongSide",
+        severity: "danger",
+        count: positionsStopWrongSide,
+        instIds: stopWrongSideInstIds,
+        text: positionsStopWrongSide + " position(s) avec stop du mauvais côté de l'entrée — risque non borné par ce stop (exclu du cumul)",
+      });
+    }
+    if (positionsRiskUnknownSize > 0) {
+      alerts.push({
+        key: "unknownSize",
+        severity: "warn",
+        count: positionsRiskUnknownSize,
+        instIds: [],
+        text: positionsRiskUnknownSize + " position(s) sans marge/taille — risque au stop non chiffrable (exclu du cumul)",
+      });
+    }
+    if (positionsLeverageAbove1 > 0) {
+      alerts.push({
+        key: "leverage",
+        severity: "warn",
+        count: positionsLeverageAbove1,
+        instIds: leverageAbove1InstIds,
+        text: LEVERAGE_ALERT_LABEL + " — " + positionsLeverageAbove1 + " position(s) concernée(s)",
+      });
+    }
 
     return {
       count,
@@ -322,10 +410,20 @@
       totalExposureUsdc,
       totalMarginUsdc,
       totalRiskUsdc,
+      totalFeesEstUsdc,
+      totalRiskNetUsdc,
+      riskNetLabel: "Risque cumulé estimé (frais 0,12 % A/R inclus, hors glissement)",
       positionsWithRisk,
+      positionsWithoutStop,
+      positionsStopWrongSide,
+      positionsRiskUnknownSize,
+      positionsLeverageAbove1,
+      leverageAbove1InstIds,
+      alerts,
       riskCapUsdc,
+      riskFrameworkLabel: RISK_FRAMEWORK_LABEL,
       riskVsCapRatio,
-      overCap: totalRiskUsdc > riskCapUsdc,
+      overCap: totalRiskNetUsdc > riskCapUsdc,
       dangerSlLiqCount,
       warnSlLiqCount,
       correlation: {
@@ -628,6 +726,10 @@
     VERSION,
     SIGNATURE,
     DEFAULT_RISK_CAP_USDC,
+    FEE_RATE_PER_SIDE,
+    FEE_RATE_ROUND_TRIP,
+    RISK_FRAMEWORK_LABEL,
+    LEVERAGE_ALERT_LABEL,
     toNum,
     normalizeSide,
     normalizeJournalStatus,

@@ -2,8 +2,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const core = require("../v160_core.js");
 
-test("v160_core expose la version 1.6.0 et la signature conforme", () => {
-  assert.equal(core.VERSION, "1.6.0");
+test("v160_core expose la version 1.6.1 et la signature conforme", () => {
+  assert.equal(core.VERSION, "1.6.1");
   assert.match(core.SIGNATURE, /Comprendre avant d'agir/);
   assert.match(core.SIGNATURE, /0 signal/);
 });
@@ -211,5 +211,120 @@ test("Conformité PRISM v1.6 : 0 terme de conseil/signal, 0 URL github.io, 0 don
     for (const re of forbidden) {
       assert.equal(re.test(txt), false, "Motif interdit " + re + " trouvé dans " + rel);
     }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// v1.6.1 — correctifs audit Victor R4 / R5
+// ---------------------------------------------------------------------------
+test("R5 : position sans stop comptée explicitement et signalée (risque non borné, exclu du cumul)", () => {
+  const m = core.computePositionMetrics({ instId: "NS-USDT-SWAP", side: "LONG", entry: 100, margin: 100, leverage: 1 });
+  assert.equal(m.stopMissing, true);
+  assert.equal(m.stopWrongSide, false);
+  assert.equal(m.riskUnbounded, true);
+  assert.equal(m.riskUsdc, null);
+  assert.equal(m.riskNetUsdc, null);
+
+  const s = core.computePortfolioRiskSummary({
+    "A-USDT-SWAP": { side: "LONG", entry: 100, stop: 95, margin: 100, leverage: 1 },
+    "NS-USDT-SWAP": { side: "LONG", entry: 100, margin: 100, leverage: 1 },
+  });
+  assert.equal(s.positionsWithoutStop, 1);
+  assert.ok(Math.abs(s.totalRiskUsdc - 5) < 1e-9);
+  const a = s.alerts.find((x) => x.key === "noStop");
+  assert.ok(a);
+  assert.equal(a.text, "1 position(s) sans stop — risque non borné (exclu du cumul)");
+});
+
+test("R5 : stop du mauvais côté exposé (stopWrongSide) au lieu d'un 0 silencieux, LONG et SHORT", () => {
+  const longWrong = core.computePositionMetrics({ instId: "LW-USDT-SWAP", side: "LONG", entry: 100, stop: 105, margin: 100, leverage: 1 });
+  assert.equal(longWrong.stopWrongSide, true);
+  assert.equal(longWrong.riskUsdc, null);
+  assert.equal(longWrong.riskNetUsdc, null);
+  const shortWrong = core.computePositionMetrics({ instId: "SW-USDT-SWAP", side: "SHORT", entry: 100, stop: 95, margin: 100, leverage: 1 });
+  assert.equal(shortWrong.stopWrongSide, true);
+  assert.equal(shortWrong.riskUsdc, null);
+  const shortOk = core.computePositionMetrics({ instId: "SO-USDT-SWAP", side: "SHORT", entry: 100, stop: 105, margin: 100, leverage: 1 });
+  assert.equal(shortOk.stopWrongSide, false);
+  assert.ok(Math.abs(shortOk.riskUsdc - 5) < 1e-9);
+
+  const s = core.computePortfolioRiskSummary({ "LW-USDT-SWAP": { side: "LONG", entry: 100, stop: 100, margin: 100, leverage: 1 } });
+  assert.equal(s.positionsStopWrongSide, 1);
+  assert.equal(s.totalRiskUsdc, 0);
+  assert.ok(s.alerts.some((x) => x.key === "stopWrongSide" && /mauvais côté/.test(x.text)));
+});
+
+test("R5 : frais estimés 0,06 %/côté (0,12 % A/R) intégrés au risque net estimé", () => {
+  assert.equal(core.FEE_RATE_PER_SIDE, 0.0006);
+  assert.equal(core.FEE_RATE_ROUND_TRIP, 0.0012);
+  const m = core.computePositionMetrics({ instId: "F-USDT-SWAP", side: "LONG", entry: 100, stop: 90, margin: 1000, leverage: 1 });
+  assert.equal(m.sizeUsdc, 1000);
+  assert.ok(Math.abs(m.riskUsdc - 100) < 1e-9);
+  assert.ok(Math.abs(m.feesEstUsdc - 1.2) < 1e-9);
+  assert.ok(Math.abs(m.riskNetUsdc - 101.2) < 1e-9);
+
+  const s = core.computePortfolioRiskSummary({
+    "A-USDT-SWAP": { side: "LONG", entry: 10, stop: 9, margin: 100, leverage: 5 },
+    "B-USDT-SWAP": { side: "LONG", entry: 20, stop: 19, margin: 200, leverage: 5 },
+  });
+  // brut 50 + 50 = 100 ; frais 0,12 % × (500 + 1000) = 1,8
+  assert.ok(Math.abs(s.totalRiskUsdc - 100) < 1e-9);
+  assert.ok(Math.abs(s.totalFeesEstUsdc - 1.8) < 1e-9);
+  assert.ok(Math.abs(s.totalRiskNetUsdc - 101.8) < 1e-9);
+  assert.equal(s.riskNetLabel, "Risque cumulé estimé (frais 0,12 % A/R inclus, hors glissement)");
+  assert.equal(s.overCap, true); // 101,8 > plafond par défaut 100, alors que le brut est égal au plafond
+});
+
+test("R5 : rappel du cadre PRISM 1 % / trade · 3 % cumulé à côté du plafond paramétrable", () => {
+  const s = core.computePortfolioRiskSummary({});
+  assert.equal(s.riskCapUsdc, 100);
+  assert.equal(s.riskFrameworkLabel, "Cadre PRISM : 1 % / trade · 3 % cumulé");
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const ui = fs.readFileSync(path.join(__dirname, "../v160_ui.js"), "utf8");
+  assert.ok(ui.includes("Cadre PRISM : 1 % / trade · 3 % cumulé"));
+  assert.ok(ui.includes("Risque cumulé estimé (frais 0,12 % A/R inclus, hors glissement)"));
+});
+
+test("R4 : détection levier > 1× et libellé « Levier > 1× (limite PRISM) » par position et en récapitulatif", () => {
+  const lev = core.computePositionMetrics({ instId: "L-USDT-SWAP", side: "LONG", entry: 100, stop: 95, margin: 100, leverage: 10 });
+  assert.equal(lev.leverageAboveLimit, true);
+  assert.equal(lev.leverageAlertLabel, "Levier > 1× (limite PRISM)");
+  const spot = core.computePositionMetrics({ instId: "S-USDT-SWAP", side: "LONG", entry: 100, stop: 95, margin: 100, leverage: 1 });
+  assert.equal(spot.leverageAboveLimit, false);
+  assert.equal(spot.leverageAlertLabel, null);
+
+  const s = core.computePortfolioRiskSummary({
+    "L-USDT-SWAP": { side: "LONG", entry: 100, stop: 95, margin: 100, leverage: 10 },
+    "S-USDT-SWAP": { side: "LONG", entry: 100, stop: 95, margin: 100, leverage: 1 },
+  });
+  assert.equal(s.positionsLeverageAbove1, 1);
+  assert.deepEqual(s.leverageAbove1InstIds, ["L-USDT-SWAP"]);
+  assert.ok(s.alerts.some((x) => x.key === "leverage" && x.text.includes("Levier > 1× (limite PRISM)")));
+
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const ui = fs.readFileSync(path.join(__dirname, "../v160_ui.js"), "utf8");
+  assert.ok(ui.includes("Levier > 1× (limite PRISM)"));
+  assert.ok(ui.includes("renderAlertsHtml(summary)"));
+});
+
+test("Conformité v1.6.1 : mentions obligatoires mot à mot, 0 github.io, 0 clé privée dans les fichiers modifiés", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const rd = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+  const html = rd("index.html");
+  for (const notice of [
+    "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu'à la totalité du capital.",
+    "Ce contenu est informatif et éducatif. Il ne constitue pas un conseil en investissement.",
+    "PRISM Trading n'est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données.",
+    "0 VIP • 0 lien affilié • 0 signal",
+  ]) {
+    assert.ok(html.includes(notice), "Mention manquante : " + notice);
+  }
+  for (const f of ["index.html", "app.js", "cloud_sync_v140.js", "v160_core.js", "v160_ui.js"]) {
+    const txt = rd(f);
+    assert.equal(/github\.io/i.test(txt), false, "github.io dans " + f);
+    assert.equal(/service_role/i.test(txt) && !/jamais de clé service_role/.test(txt), false, "service_role dans " + f);
   }
 });

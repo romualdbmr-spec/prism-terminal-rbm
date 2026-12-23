@@ -20,6 +20,9 @@
   const STORAGE_SYNC_KEY = "prism_cloud_sync_key_v1";
   const STORAGE_LAST_SYNC = "prism_cloud_last_sync_v1";
   const STORAGE_POSITIONS_KEY = "prism_v03_positions";
+  // v1.6.1 (R1/R2) : pierres tombales locales des positions supprimées + ids déjà vus dans le cloud.
+  const STORAGE_POS_DELETED = "prism_v03_pos_deleted";
+  const STORAGE_POS_SYNCED_IDS = "prism_v03_pos_synced_ids";
 
   function safeGet(key, fallback) {
     try {
@@ -97,6 +100,20 @@
     return true;
   }
 
+  // v1.6.1 (R6) : estimation indicative de la robustesse de la clé (n'empêche jamais une clé ≥ 24 car.).
+  function estimateSyncKeyStrength(key) {
+    const k = String(key || "").trim();
+    let pool = 0;
+    if (/[a-z]/.test(k)) pool += 26;
+    if (/[A-Z]/.test(k)) pool += 26;
+    if (/[0-9]/.test(k)) pool += 10;
+    if (/[^A-Za-z0-9]/.test(k)) pool += 32;
+    const distinct = new Set(k.split("")).size;
+    const bits = k.length > 0 && pool > 0 ? Math.round(k.length * Math.log2(pool)) : 0;
+    const weak = k.length >= 24 && (bits < 80 || distinct < 10);
+    return { length: k.length, distinct, bits, weak };
+  }
+
   function clearSyncKey() {
     safeRemove(STORAGE_SYNC_KEY);
     safeRemove(STORAGE_LAST_SYNC);
@@ -155,7 +172,19 @@
       liq_price: row.liq_price,
       risk_usdc: row.risk_usdc,
       status: (row.status === "cloture" || p.status === "cloture") ? "cloture" : "ouvert",
+      cloudUpdatedAt: row.updated_at || null,
     };
+  }
+
+  function toMs(v) {
+    if (v === null || v === undefined || v === "") return null;
+    if (typeof v === "number") return Number.isFinite(v) ? v : null;
+    const t = Date.parse(String(v));
+    return Number.isFinite(t) ? t : null;
+  }
+
+  function normStatus(v) {
+    return v === "cloture" ? "cloture" : "ouvert";
   }
 
   function parseNumeric(val) {
@@ -222,8 +251,22 @@
         if (!existing.cloudId && mapped.cloudId) {
           existing.cloudId = mapped.cloudId;
         }
+        // v1.6.1 (R3) : statut distant repris si aucune modification locale en attente,
+        // ou si la ligne distante est plus récente que la dernière modification locale du statut.
         if (mapped.status === "cloture" || mapped.status === "ouvert") {
-          if (!existing.status) existing.status = mapped.status;
+          const localStatusAt = toMs(existing.statusUpdatedAt);
+          const remoteAt = toMs(mapped.cloudUpdatedAt);
+          const remoteNewer = remoteAt !== null && (localStatusAt === null || remoteAt > localStatusAt);
+          if (!existing.status) {
+            existing.status = mapped.status;
+          } else if (!existing.pendingStatusSync || remoteNewer) {
+            existing.status = mapped.status;
+            if (existing.pendingStatusSync && remoteNewer) {
+              // La modification distante est postérieure : elle fait foi.
+              delete existing.pendingStatusSync;
+            }
+          }
+          if (mapped.cloudUpdatedAt) existing.cloudUpdatedAt = mapped.cloudUpdatedAt;
         }
       }
     }
@@ -256,6 +299,8 @@
     for (const item of local) {
       if (String(item.id) === String(entryId)) {
         item.status = cleanStatus;
+        item.statusUpdatedAt = new Date().toISOString();
+        item.pendingStatusSync = true;
         target = item;
         break;
       }
@@ -266,16 +311,47 @@
     if (key.length >= 24) {
       try {
         const up = await pushEntryToCloud(target);
-        if (up.ok && up.row && up.row.id && !target.cloudId) {
-          target.cloudId = up.row.id;
+        if (up.ok) {
+          if (up.row && up.row.id && !target.cloudId) target.cloudId = up.row.id;
+          if (up.row && up.row.updated_at) target.cloudUpdatedAt = up.row.updated_at;
+          delete target.pendingStatusSync;
           writeLocalJournal(local);
+          return { ok: true, cloud: true, status: cleanStatus };
         }
-        return { ok: true, cloud: true, status: cleanStatus };
+        // Pas de clé / envoi non confirmé : reste en attente, retenté au prochain syncNow().
+        return { ok: true, cloud: false, pending: true, status: cleanStatus };
       } catch (e) {
-        return { ok: true, cloud: false, status: cleanStatus, error: e && e.message ? e.message : String(e) };
+        return { ok: true, cloud: false, pending: true, status: cleanStatus, error: e && e.message ? e.message : String(e) };
       }
     }
-    return { ok: true, cloud: false, status: cleanStatus };
+    return { ok: true, cloud: false, pending: true, status: cleanStatus };
+  }
+
+  // v1.6.1 (R3) : renvoie les statuts Ouvert/Clôturé dont l'envoi a échoué ou a été fait hors-ligne.
+  async function retryPendingJournalStatuses() {
+    const key = getSyncKey();
+    if (key.length < 24) return { retried: 0, remaining: 0 };
+    const local = readLocalJournal();
+    let retried = 0;
+    let remaining = 0;
+    for (const item of local) {
+      if (!item || !item.pendingStatusSync) continue;
+      try {
+        const up = await pushEntryToCloud(item);
+        if (up.ok) {
+          if (up.row && up.row.id && !item.cloudId) item.cloudId = up.row.id;
+          if (up.row && up.row.updated_at) item.cloudUpdatedAt = up.row.updated_at;
+          delete item.pendingStatusSync;
+          retried++;
+        } else {
+          remaining++;
+        }
+      } catch (_) {
+        remaining++;
+      }
+    }
+    if (retried > 0) writeLocalJournal(local);
+    return { retried, remaining };
   }
 
   function readLocalPositions() {
@@ -298,6 +374,67 @@
     } catch (_) {}
   }
 
+  function normInst(v) {
+    return String(v || "").trim().toUpperCase();
+  }
+
+  function readPosTombstones() {
+    try {
+      const parsed = JSON.parse(safeGet(STORAGE_POS_DELETED, "{}") || "{}");
+      return (parsed && typeof parsed === "object" && !Array.isArray(parsed)) ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function writePosTombstones(map) {
+    safeSet(STORAGE_POS_DELETED, JSON.stringify(map && typeof map === "object" ? map : {}));
+  }
+
+  function readSyncedPosIds() {
+    try {
+      const parsed = JSON.parse(safeGet(STORAGE_POS_SYNCED_IDS, "[]") || "[]");
+      return new Set((Array.isArray(parsed) ? parsed : []).map(normInst).filter(Boolean));
+    } catch (_) {
+      return new Set();
+    }
+  }
+
+  function writeSyncedPosIds(set) {
+    safeSet(STORAGE_POS_SYNCED_IDS, JSON.stringify(Array.from(set).sort()));
+  }
+
+  function markPositionDeleted(instId) {
+    const inst = normInst(instId);
+    if (!inst) return false;
+    const t = readPosTombstones();
+    t[inst] = new Date().toISOString();
+    writePosTombstones(t);
+    return true;
+  }
+
+  function clearPositionTombstone(instId) {
+    const inst = normInst(instId);
+    const t = readPosTombstones();
+    if (Object.prototype.hasOwnProperty.call(t, inst)) {
+      delete t[inst];
+      writePosTombstones(t);
+    }
+  }
+
+  // Appelé quand une position est (ré)enregistrée localement : horodate et lève une éventuelle suppression.
+  function markPositionSaved(instId) {
+    const inst = normInst(instId);
+    if (!inst) return false;
+    clearPositionTombstone(inst);
+    const local = readLocalPositions();
+    if (local[inst] && typeof local[inst] === "object") {
+      local[inst] = Object.assign({}, local[inst], { updatedAt: new Date().toISOString() });
+      safeSet(STORAGE_POSITIONS_KEY, JSON.stringify(local));
+    }
+    return true;
+  }
+
   function remotePositionRowToLocal(row) {
     const entry = parseNumeric(row.entry);
     if (entry === null || entry <= 0) return null;
@@ -311,7 +448,27 @@
       leverage: lev && lev > 0 ? lev : 1,
       liq: parseNumeric(row.liq),
       tf: row.tf ? String(row.tf) : "15m",
+      updatedAt: row.updated_at || null,
     };
+  }
+
+  function positionContentDiffers(a, b) {
+    if (!a || !b) return true;
+    const fields = ["side", "entry", "stop", "tp", "margin", "leverage", "liq", "tf"];
+    for (const f of fields) {
+      const x = a[f] === undefined ? null : a[f];
+      const y = b[f] === undefined ? null : b[f];
+      if (f === "side") {
+        if (String(x || "LONG").toUpperCase() !== String(y || "LONG").toUpperCase()) return true;
+      } else if (f === "tf") {
+        if (String(x || "15m") !== String(y || "15m")) return true;
+      } else {
+        const nx = parseNumeric(x);
+        const ny = parseNumeric(y);
+        if (nx !== ny) return true;
+      }
+    }
+    return false;
   }
 
   async function pullPositionsFromCloud() {
@@ -329,10 +486,19 @@
       if (!inst) continue;
       const mapped = remotePositionRowToLocal(row);
       if (!mapped) continue;
+      const tomb = toMs(readPosTombstones()[inst]);
+      if (tomb !== null) {
+        const remoteAt = toMs(mapped.updatedAt);
+        if (remoteAt === null || remoteAt <= tomb) continue; // supprimée localement, pas de réimport
+        clearPositionTombstone(inst);
+      }
       if (!local[inst]) {
         local[inst] = mapped;
         added++;
       } else {
+        const localAt = toMs(local[inst].updatedAt);
+        const remoteAt = toMs(mapped.updatedAt);
+        if (localAt !== null && (remoteAt === null || localAt > remoteAt)) continue; // local plus récent
         local[inst] = Object.assign({}, local[inst], mapped);
         updated++;
       }
@@ -360,17 +526,59 @@
       p_tf: pos.tf ? String(pos.tf) : "15m",
       p_payload: { source: "prism_terminal_v16" },
     });
-    return { ok: true, row: Array.isArray(res) ? res[0] : res };
+    const row = Array.isArray(res) ? res[0] : res;
+    if (row && row.updated_at) {
+      const local = readLocalPositions();
+      if (local[inst] && typeof local[inst] === "object") {
+        local[inst] = Object.assign({}, local[inst], { updatedAt: row.updated_at });
+        safeSet(STORAGE_POSITIONS_KEY, JSON.stringify(local));
+      }
+    }
+    return { ok: true, row };
   }
 
   async function deletePositionFromCloud(instId) {
+    if (instId) markPositionDeleted(instId);
     const key = getSyncKey();
     if (key.length < 24 || !instId) return { ok: false, reason: "no_key_or_id" };
     const deleted = await callRpc("prism_delete_position", {
       p_sync_key: key,
       p_inst_id: String(instId).trim().toUpperCase(),
     });
+    if (deleted) {
+      const t = readPosTombstones();
+      const inst = normInst(instId);
+      if (t[inst] && typeof t[inst] === "object") t[inst].cloudDeleted = true;
+      else if (t[inst]) t[inst] = { deletedAt: t[inst], cloudDeleted: true };
+      writePosTombstones(t);
+    }
     return { ok: true, deleted: Boolean(deleted) };
+  }
+
+  // v1.6.1 (R1) : suppression complète (local + tombstone + cloud), alias explicite.
+  async function deletePosition(instId) {
+    const inst = normInst(instId);
+    if (!inst) return { ok: false, reason: "no_id" };
+    markPositionDeleted(inst);
+    const local = readLocalPositions();
+    if (Object.prototype.hasOwnProperty.call(local, inst)) {
+      delete local[inst];
+      writeLocalPositions(local);
+    }
+    try {
+      return await deletePositionFromCloud(inst);
+    } catch (e) {
+      return { ok: false, pending: true, error: e && e.message ? e.message : String(e) };
+    }
+  }
+
+  function tombstoneAt(v) {
+    if (v && typeof v === "object") return toMs(v.deletedAt);
+    return toMs(v);
+  }
+
+  function tombstoneCloudDeleted(v) {
+    return Boolean(v && typeof v === "object" && v.cloudDeleted);
   }
 
   async function syncPositionsNow() {
@@ -379,30 +587,116 @@
     const remoteRows = await callRpc("prism_list_positions", { p_sync_key: key });
     const remoteMap = new Map();
     for (const row of (Array.isArray(remoteRows) ? remoteRows : [])) {
-      const inst = String(row.inst_id || "").trim().toUpperCase();
+      const inst = normInst(row.inst_id);
       const mapped = remotePositionRowToLocal(row);
       if (inst && mapped) remoteMap.set(inst, mapped);
     }
     const local = readLocalPositions();
+    const tombstones = readPosTombstones();
+    const syncedIds = readSyncedPosIds();
+    const cloudIds = new Set(remoteMap.keys());
     let pushed = 0;
-    for (const inst of Object.keys(local)) {
-      if (!remoteMap.has(inst)) {
-        const up = await pushPositionToCloud(inst, local[inst]);
-        if (up.ok) pushed++;
+    let added = 0;
+    let removedLocal = 0;
+    let removedCloud = 0;
+    let updatedLocal = 0;
+
+    // 1) Suppressions locales (tombstones) : ne jamais réimporter une position supprimée ici,
+    //    et retenter la suppression cloud si elle n'a pas abouti.
+    for (const inst of Object.keys(tombstones)) {
+      const tAt = tombstoneAt(tombstones[inst]);
+      const loc = local[inst];
+      const locAt = loc ? toMs(loc.updatedAt) : null;
+      if (loc && locAt !== null && tAt !== null && locAt > tAt) {
+        // Ré-enregistrée localement après la suppression : la suppression ne s'applique plus.
+        delete tombstones[inst];
+        continue;
+      }
+      if (loc) {
+        delete local[inst];
+        removedLocal++;
+      }
+      if (remoteMap.has(inst)) {
+        const remoteAt = toMs(remoteMap.get(inst).updatedAt);
+        if (remoteAt !== null && tAt !== null && remoteAt > tAt) {
+          // Recréée/modifiée dans le cloud après la suppression locale : le cloud fait foi.
+          delete tombstones[inst];
+          continue;
+        }
+        try {
+          await callRpc("prism_delete_position", { p_sync_key: key, p_inst_id: inst });
+          removedCloud++;
+          remoteMap.delete(inst);
+          cloudIds.delete(inst);
+          tombstones[inst] = { deletedAt: typeof tombstones[inst] === "object" ? tombstones[inst].deletedAt : tombstones[inst], cloudDeleted: true };
+        } catch (_) {
+          // Suppression cloud à retenter plus tard : on garde le tombstone et on n'importe pas.
+          remoteMap.delete(inst);
+        }
       }
     }
-    let added = 0;
-    for (const [inst, mapped] of remoteMap.entries()) {
-      if (!local[inst]) added++;
-      local[inst] = Object.assign({}, local[inst] || {}, mapped);
+
+    // 2) Positions locales absentes du cloud
+    for (const inst of Object.keys(local)) {
+      if (remoteMap.has(inst)) continue;
+      if (syncedIds.has(inst)) {
+        // Déjà vue dans le cloud auparavant et désormais absente : supprimée sur un autre appareil.
+        delete local[inst];
+        removedLocal++;
+        tombstones[inst] = { deletedAt: new Date().toISOString(), cloudDeleted: true };
+        continue;
+      }
+      try {
+        const up = await pushPositionToCloud(inst, local[inst]);
+        if (up.ok) {
+          pushed++;
+          cloudIds.add(inst);
+          if (up.row && up.row.updated_at) local[inst] = Object.assign({}, local[inst], { updatedAt: up.row.updated_at });
+        }
+      } catch (_) {}
     }
+
+    // 3) Positions présentes dans le cloud
+    for (const [inst, mapped] of remoteMap.entries()) {
+      if (!local[inst]) {
+        local[inst] = mapped;
+        added++;
+        continue;
+      }
+      const loc = local[inst];
+      if (!positionContentDiffers(loc, mapped)) {
+        local[inst] = Object.assign({}, loc, { updatedAt: mapped.updatedAt || loc.updatedAt || null });
+        continue;
+      }
+      const localAt = toMs(loc.updatedAt);
+      const remoteAt = toMs(mapped.updatedAt);
+      if (localAt !== null && (remoteAt === null || localAt > remoteAt)) {
+        // Local plus récent : on pousse la version locale au lieu d'écraser.
+        try {
+          const up = await pushPositionToCloud(inst, loc);
+          if (up.ok) {
+            pushed++;
+            if (up.row && up.row.updated_at) local[inst] = Object.assign({}, loc, { updatedAt: up.row.updated_at });
+          }
+        } catch (_) {}
+      } else {
+        local[inst] = Object.assign({}, loc, mapped);
+        updatedLocal++;
+      }
+    }
+
+    writePosTombstones(tombstones);
+    writeSyncedPosIds(cloudIds);
     writeLocalPositions(local);
-    return { ok: true, added, pushed, total: Object.keys(local).length };
+    return { ok: true, added, pushed, removedLocal, removedCloud, updatedLocal, total: Object.keys(local).length };
   }
 
   async function syncNow() {
     const key = getSyncKey();
     if (key.length < 24) return { ok: false, reason: "no_key" };
+    try {
+      await retryPendingJournalStatuses();
+    } catch (_) {}
     const pullRes = await pullFromCloud(200);
     const local = readLocalJournal();
     let pushed = 0;
@@ -648,11 +942,13 @@
 
     document.getElementById("prismCloudSaveBtn").addEventListener("click", async () => {
       try {
+        const strength = estimateSyncKeyStrength(input.value);
         setSyncKey(input.value);
         input.value = "";
         updateStatus("Clé enregistrée. Synchronisation en cours...", true, "pending");
         const r = await syncNow();
-        updateStatus("Synchro OK (" + r.total + " entrées journal, " + (r.positionsTotal || 0) + " positions).", true, "synced");
+        const warn = strength.weak ? " · Note : cette clé paraît peu variée ; une clé longue et aléatoire (lettres, chiffres, symboles) protège mieux ton espace privé." : "";
+        updateStatus("Synchro OK (" + r.total + " entrées journal, " + (r.positionsTotal || 0) + " positions)." + warn, true, "synced");
       } catch (e) {
         updateStatus("Erreur : " + (e.message || e), false, "error");
       }
@@ -690,6 +986,12 @@
     pullPositionsFromCloud,
     pushPositionToCloud,
     deletePositionFromCloud,
+    deletePosition,
+    markPositionDeleted,
+    markPositionSaved,
+    clearPositionTombstone,
+    retryPendingJournalStatuses,
+    estimateSyncKeyStrength,
     syncPositionsNow,
     importFromHash,
     getSyncState: () => ({ ...currentSyncState }),
@@ -700,6 +1002,8 @@
       triggerRetryIfError(document.getElementById("v141TodaySyncPill"));
     }
   };
+  // Alias demandé par l'audit (R1) : window.PRISMCloudSync === window.PrismCloudSync
+  window.PRISMCloudSync = window.PrismCloudSync;
 
   function showPendingImport(res) {
     if (!res || !res.imported) return false;
