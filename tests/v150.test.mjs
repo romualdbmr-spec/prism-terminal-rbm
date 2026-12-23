@@ -263,3 +263,13 @@ test("R1 : glissement compté aller-retour (entrée + sortie) = 2 × glissement 
   const zero = CORE.simulateRiskAnatomy({ exposureEur: 1000, slippagePct: 0 });
   assert.equal(zero.slippageEur, 0);
 });
+
+test("Normalisation des paires OKX saisies librement", () => {
+  assert.equal(CORE.normalizeOkxInstId("ena"), "ENA-USDT");
+  assert.equal(CORE.normalizeOkxInstId(" ENA "), "ENA-USDT");
+  assert.equal(CORE.normalizeOkxInstId("ENA-USDT"), "ENA-USDT");
+  assert.equal(CORE.normalizeOkxInstId("ena-usdt-swap"), "ENA-USDT-SWAP");
+  assert.equal(CORE.normalizeOkxInstId(""), null);
+  assert.equal(CORE.normalizeOkxInstId("<script>"), null);
+  assert.equal(CORE.chartInstToSpot("SOL-USDT-SWAP"), "SOL-USDT");
+});

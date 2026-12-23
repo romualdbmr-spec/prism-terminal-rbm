@@ -468,3 +468,16 @@
   .side-tab { padding: 5px 7px; font-size: 11px; }
 }
 
+
+/* v1.5.1 — Ajustements iPad : grille 2x2 des modules, KPI aérés, champ libre */
+.v150-nav { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 6px; }
+.v150-nav-btn { white-space: normal; overflow: visible; text-overflow: clip; min-width: 0; line-height: 1.25; text-align: left; }
+.v150-stats { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.v150-stat { padding: 12px 14px; line-height: 1.35; min-width: 0; }
+.v150-stat small { line-height: 1.3; margin-bottom: 6px; }
+.v150-stat strong { font-size: clamp(17px, 2vw, 22px); margin-bottom: 4px; overflow-wrap: anywhere; }
+.v150-stat .v150-stat-sub { line-height: 1.4; margin-top: 4px; overflow-wrap: anywhere; }
+.side-panel .v150-stats, aside .v150-stats { grid-template-columns: 1fr; }
+.v150-free-row { display: flex; gap: 6px; }
+.v150-free-row input { flex: 1; min-width: 0; max-width: 160px; background: var(--bg-input); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-family: var(--mono); text-transform: uppercase; }
+.v150-free-row input[aria-invalid="true"] { border-color: #d9534f; }

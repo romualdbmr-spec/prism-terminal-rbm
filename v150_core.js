@@ -876,7 +876,26 @@
     };
   }
 
+  // Normalisation d'un identifiant d'instrument OKX saisi librement (ex. "ena" -> "ENA-USDT")
+  function normalizeOkxInstId(input) {
+    if (input === null || input === undefined) return null;
+    const s = String(input).trim().toUpperCase().replace(/\s+/g, "").replace(/[\/_]/g, "-");
+    if (!s) return null;
+    if (!/^[A-Z0-9]{1,15}(-[A-Z0-9]{2,10}(-SWAP)?)?$/.test(s)) return null;
+    if (s.indexOf("-") === -1) return s + "-USDT";
+    return s;
+  }
+
+  // Convertit un instrument du graphique principal (ex. "ENA-USDT-SWAP") en paire spot OKX
+  function chartInstToSpot(inst) {
+    const n = normalizeOkxInstId(inst);
+    if (!n) return null;
+    return n.replace(/-SWAP$/, "");
+  }
+
   return {
+    normalizeOkxInstId,
+    chartInstToSpot,
     METHOD_VERSION,
     MANDATORY_NOTICES,
     DEFAULT_FEE_PER_SIDE_PCT,

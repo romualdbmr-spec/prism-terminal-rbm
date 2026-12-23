@@ -35,12 +35,22 @@
 
   const ASSETS_MAIN = [
     "BTC-USDT", "ETH-USDT", "SOL-USDT", "BNB-USDT",
-    "XRP-USDT", "ADA-USDT", "AVAX-USDT", "LINK-USDT", "DOGE-USDT"
+    "XRP-USDT", "ADA-USDT", "AVAX-USDT", "LINK-USDT", "DOGE-USDT",
+    "ENA-USDT", "SUI-USDT", "TON-USDT", "ARB-USDT", "PEPE-USDT"
   ];
   const ASSETS_ALTS = [
     "ETH-USDT", "SOL-USDT", "BNB-USDT",
-    "XRP-USDT", "ADA-USDT", "AVAX-USDT", "LINK-USDT", "DOGE-USDT"
+    "XRP-USDT", "ADA-USDT", "AVAX-USDT", "LINK-USDT", "DOGE-USDT",
+    "ENA-USDT", "SUI-USDT", "TON-USDT", "ARB-USDT", "PEPE-USDT"
   ];
+  function optionsWith(list, current) {
+    const l = list.slice();
+    if (current && l.indexOf(current) === -1) l.unshift(current);
+    return l;
+  }
+  function freeInputHtml(id) {
+    return '<div class="v150-control-group v150-free"><label for="' + id + '">Autre paire OKX</label><div class="v150-free-row"><input type="text" id="' + id + '" inputmode="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="Ex. ENA, HYPE, PEPE…"><button type="button" class="v150-btn" id="' + id + 'Ok">OK</button></div></div>';
+  }
 
   // État strictement séparé entre flux LIVE OKX et SIMULATEUR FICTIF
   const liveState = {
@@ -126,8 +136,11 @@
     const url1 = OKX_REST + "/market/candles?instId=" + encodeURIComponent(instId) + "&bar=" + encodeURIComponent(bar) + "&limit=300";
     const r1 = await fetchWithTimeout(url1);
     const j1 = await r1.json();
-    if (j1.code !== "0" || !Array.isArray(j1.data)) {
-      throw new Error(j1.msg || "Erreur API publique OKX");
+    if (j1.code !== "0" || !Array.isArray(j1.data) || j1.data.length === 0) {
+      if (j1.code === "51001" || j1.code === "51000" || (j1.code === "0" && Array.isArray(j1.data))) {
+        throw new Error("Paire « " + instId + " » introuvable sur l’API publique OKX.");
+      }
+      throw new Error(j1.msg ? "Paire « " + instId + " » introuvable sur l’API publique OKX (" + j1.msg + ")." : "Erreur API publique OKX");
     }
     let rows = j1.data.map(parseOkxRow);
 
@@ -275,7 +288,7 @@
   function renderVolatilityPanel() {
     const r = liveState.volResult;
     const overallStatus = r ? r.validation1H.status : "ok";
-    const assetOpts = ASSETS_MAIN.map(a =>
+    const assetOpts = optionsWith(ASSETS_MAIN, liveState.instId).map(a =>
       '<option value="' + esc(a) + '"' + (a === liveState.instId ? " selected" : "") + ">" + esc(a) + "</option>"
     ).join("");
 
@@ -311,7 +324,7 @@
       '<div class="v150-panel-head"><h3>1 · Régime &amp; Concentration de volatilité</h3><div class="v150-badge-row">' + renderModeBadge("LIVE", overallStatus) + "</div></div>" +
       '<p class="v150-question">La volatilité observée sur les 24 dernières heures est-elle diffuse ou concentrée sur quelques bougies horaires ?</p>' +
       '<div class="v150-controls">' +
-      '<div class="v150-control-group"><label for="v150VolAsset">Instrument (OKX Spot)</label><select id="v150VolAsset">' + assetOpts + "</select></div>" +
+      '<div class="v150-control-group"><label for="v150VolAsset">Instrument (OKX Spot)</label><select id="v150VolAsset">' + assetOpts + "</select></div>" + freeInputHtml("v150VolFree") +
       '<button type="button" class="v150-btn primary" id="v150VolRefreshBtn">↻ Actualiser OKX</button>' +
       "</div>" +
       bodyHtml +
@@ -402,7 +415,7 @@
 
   function renderBetaPanel() {
     const r = liveState.betaResult;
-    const altOpts = ASSETS_ALTS.map(a =>
+    const altOpts = optionsWith(ASSETS_ALTS, liveState.altId).map(a =>
       '<option value="' + esc(a) + '"' + (a === liveState.altId ? " selected" : "") + ">" + esc(a) + "</option>"
     ).join("");
 
@@ -444,7 +457,7 @@
       '<div class="v150-panel-head"><h3>2 · Bêta glissant &amp; « Écart au modèle BTC »</h3><div class="v150-badge-row">' + renderModeBadge("LIVE", r ? r.status : "ok") + "</div></div>" +
       '<p class="v150-question">Combien une seule journée extrême peut-elle déplacer le bêta glissant d’un actif face au BTC ?</p>' +
       '<div class="v150-controls">' +
-      '<div class="v150-control-group"><label for="v150BetaAsset">Actif comparé à BTC-USDT</label><select id="v150BetaAsset">' + altOpts + "</select></div>" +
+      '<div class="v150-control-group"><label for="v150BetaAsset">Actif comparé à BTC-USDT</label><select id="v150BetaAsset">' + altOpts + "</select></div>" + freeInputHtml("v150BetaFree") +
       '<div class="v150-control-group"><label for="v150BetaWin">Fenêtre (séances closes)</label><select id="v150BetaWin"><option value="30"' + (liveState.betaWindow === 30 ? " selected" : "") + '>30 jours</option><option value="60"' + (liveState.betaWindow === 60 ? " selected" : "") + ">60 jours</option></select></div>" +
       '<button type="button" class="v150-btn" id="v150SansJourBtn" aria-pressed="' + (liveState.withoutOneDay ? "true" : "false") + '">✂ Sans une journée</button>' +
       '<button type="button" class="v150-btn primary" id="v150BetaRefreshBtn">↻ Actualiser</button>' +
@@ -949,6 +962,51 @@
     }
   }
 
+  function bindFreeInput(root, id, onValid) {
+    const input = root.querySelector("#" + id);
+    const ok = root.querySelector("#" + id + "Ok");
+    if (!input) return;
+    const go = () => {
+      const n = CORE.normalizeOkxInstId(input.value);
+      if (!n) { input.setAttribute("aria-invalid", "true"); input.focus(); return; }
+      onValid(n);
+    };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+    if (ok) ok.addEventListener("click", go);
+  }
+
+  // Synchro automatique avec la crypto affichée sur le graphique principal
+  let lastChartInst = null;
+  function readChartInst() {
+    const active = document.querySelector("#assetPills .pill.active");
+    return active && active.dataset ? active.dataset.inst || null : null;
+  }
+  function syncWithChart() {
+    const raw = readChartInst();
+    if (!raw || raw === lastChartInst) return;
+    lastChartInst = raw;
+    const spot = CORE.chartInstToSpot(raw);
+    if (!spot || spot === liveState.instId) return;
+    liveState.manualInst = false;
+    liveState.instId = spot;
+    liveState.volResult = null;
+    liveState.liveSubCandles = null;
+    liveState.selectedCandleIdx = -1;
+    liveState.recent1HCandles = [];
+    const obsVisible = document.getElementById("v150ObservatoireRoot");
+    if (obsVisible && obsVisible.offsetParent !== null && uiState.activeModule === "vol") loadVolatilityModule();
+    else renderActiveModule();
+  }
+  function initChartSync() {
+    const pills = document.getElementById("assetPills");
+    if (pills && typeof MutationObserver === "function") {
+      new MutationObserver(syncWithChart).observe(pills, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+    }
+    setInterval(syncWithChart, 3000);
+    lastChartInst = null;
+    syncWithChart();
+  }
+
   function bindModuleEvents(root) {
     root.querySelectorAll("[data-v150-mod]").forEach(btn => {
       btn.addEventListener("click", () => {
@@ -967,11 +1025,18 @@
     if (volAsset) {
       volAsset.addEventListener("change", () => {
         liveState.instId = volAsset.value;
+        liveState.manualInst = true;
         liveState.liveSubCandles = null;
         liveState.selectedCandleIdx = -1;
         loadVolatilityModule();
       });
     }
+    bindFreeInput(root, "v150VolFree", (id) => {
+      liveState.instId = id; liveState.manualInst = true;
+      liveState.liveSubCandles = null; liveState.selectedCandleIdx = -1;
+      loadVolatilityModule();
+    });
+    bindFreeInput(root, "v150BetaFree", (id) => { liveState.altId = id; loadBetaModule(); });
     const volRefresh = root.querySelector("#v150VolRefreshBtn");
     if (volRefresh) volRefresh.addEventListener("click", loadVolatilityModule);
 
@@ -1094,9 +1159,13 @@
     }
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initObservatoireV150);
-  } else {
+  function bootV150() {
     initObservatoireV150();
+    try { initChartSync(); } catch (_) { /* synchro facultative */ }
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootV150);
+  } else {
+    bootV150();
   }
 })();
