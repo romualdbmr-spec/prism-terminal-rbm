@@ -252,3 +252,14 @@ test("Conformité Victor : 4 mentions mot à mot présentes, 0 terme interdit, 0
     assert.ok(coreText.includes(notice), "Mention obligatoire manquante mot à mot : " + notice);
   }
 });
+
+// R1 — glissement aller-retour (entrée + sortie)
+test("R1 : glissement compté aller-retour (entrée + sortie) = 2 × glissement par côté", () => {
+  const sim = CORE.simulateRiskAnatomy({ side: "long", capitalEur: 1000, riskBudgetEur: 10, exposureEur: 1000, leverage: 1, slippagePct: 0.05 });
+  assert.equal(sim.slippageRoundTripPct, 0.1);
+  assert.equal(sim.slippageEur, 1); // 2 × 0,05 % de 1000 € = 1,00 €
+  assert.equal(sim.frictionsEur, 2.2); // 1,20 € frais A/R + 1,00 € glissement A/R
+  assert.ok(sim.slippageNote.includes("aller-retour (entrée + sortie)"));
+  const zero = CORE.simulateRiskAnatomy({ exposureEur: 1000, slippagePct: 0 });
+  assert.equal(zero.slippageEur, 0);
+});

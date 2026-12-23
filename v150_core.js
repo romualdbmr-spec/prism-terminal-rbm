@@ -798,7 +798,9 @@
     const initialMarginEur = exposureEur / leverage;
     const maintMarginEur = exposureEur * maintMarginRate;
     const feesRoundTripEur = exposureEur * (2 * feePerSidePct / 100);
-    const slippageEur = exposureEur * (slippagePct / 100);
+    // Glissement aller-retour (entrée + sortie) : compté 2× sur l'exposition
+    const slippageRoundTripPct = 2 * slippagePct;
+    const slippageEur = exposureEur * (slippageRoundTripPct / 100);
     const frictionsEur = feesRoundTripEur + slippageEur;
 
     // Distance pédagogique estimée au seuil de maintenance (jamais annoncée comme exacte)
@@ -854,6 +856,8 @@
       feePerSidePct,
       feesRoundTripPct: Number((2 * feePerSidePct).toFixed(4)),
       slippagePct,
+      slippageRoundTripPct,
+      slippageNote: "Glissement aller-retour (entrée + sortie) : " + slippagePct + " % par côté, soit " + slippageRoundTripPct + " % au total.",
       maintMarginRatePct: Number((maintMarginRate * 100).toFixed(2)),
       initialMarginEur: Number(initialMarginEur.toFixed(2)),
       maintMarginEur: Number(maintMarginEur.toFixed(2)),

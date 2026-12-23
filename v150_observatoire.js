@@ -11,6 +11,25 @@
   "use strict";
 
   const OKX_REST = "https://www.okx.com/api/v5";
+
+  // Appel réseau public OKX (lecture seule, sans clé) avec délai d'expiration et repli clair
+  async function fetchWithTimeout(url, timeoutMs = 8000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) throw new Error("L’API publique OKX a répondu avec une erreur (HTTP " + res.status + "). Données indisponibles pour le moment, réessayez plus tard.");
+      return res;
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        throw new Error("Délai dépassé : l’API publique OKX n’a pas répondu en " + Math.round(timeoutMs / 1000) + " s. Vérifiez votre connexion puis réessayez.");
+      }
+      if (err && /HTTP \d+/.test(err.message || "")) throw err;
+      throw new Error("Connexion impossible à l’API publique OKX (erreur réseau). Vérifiez votre connexion puis réessayez.");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   const CORE = window.PRISM_V150_CORE;
   if (!CORE) return;
 
@@ -105,7 +124,7 @@
   async function fetchOkxCandlesRaw(instId, bar, pages) {
     const numPages = Math.max(1, Math.min(3, pages || 1));
     const url1 = OKX_REST + "/market/candles?instId=" + encodeURIComponent(instId) + "&bar=" + encodeURIComponent(bar) + "&limit=300";
-    const r1 = await fetch(url1);
+    const r1 = await fetchWithTimeout(url1);
     const j1 = await r1.json();
     if (j1.code !== "0" || !Array.isArray(j1.data)) {
       throw new Error(j1.msg || "Erreur API publique OKX");
@@ -117,7 +136,7 @@
       const oldestMs = rows[rows.length - 1].time * 1000;
       const urlP = OKX_REST + "/market/history-candles?instId=" + encodeURIComponent(instId) + "&bar=" + encodeURIComponent(bar) + "&after=" + oldestMs + "&limit=300";
       try {
-        const rp = await fetch(urlP);
+        const rp = await fetchWithTimeout(urlP);
         const jp = await rp.json();
         if (jp.code !== "0" || !Array.isArray(jp.data) || jp.data.length === 0) break;
         rows = rows.concat(jp.data.map(parseOkxRow));
@@ -134,7 +153,7 @@
     const beforeMs = (hourStartSec - 60) * 1000;
     const url = OKX_REST + "/market/history-candles?instId=" + encodeURIComponent(instId) +
       "&bar=1m&after=" + afterMs + "&before=" + beforeMs + "&limit=65";
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url);
     const json = await res.json();
     if (json.code !== "0" || !Array.isArray(json.data)) {
       throw new Error(json.msg || "Erreur API OKX 1m");
@@ -704,18 +723,18 @@
       '<div class="v150-control-group"><label for="v150RiskBudget">Budget perte (€ · ' + fmtNum(sim.riskBudgetPct, 2) + ' % cap.)</label><input type="number" id="v150RiskBudget" min="1" step="5" value="' + esc(r.riskBudgetEur) + '"></div>' +
       '<div class="v150-control-group"><label for="v150RiskExp">Exposition (€)</label><input type="number" id="v150RiskExp" min="50" step="100" value="' + esc(r.exposureEur) + '"></div>' +
       '<div class="v150-control-group"><label for="v150RiskLev">Levier fictif (cadre PRISM ≤ 1×) <output id="v150RiskLevOut">' + esc(r.leverage) + '×</output></label><input type="range" id="v150RiskLev" min="1" max="10" step="1" value="' + esc(r.leverage) + '"></div>' +
-      '<div class="v150-control-group"><label for="v150RiskSlip">Glissement estimé (%) <output id="v150RiskSlipOut">' + fmtNum(r.slippagePct, 2) + ' %</output></label><input type="range" id="v150RiskSlip" min="0" max="0.5" step="0.05" value="' + esc(r.slippagePct) + '"></div>' +
+      '<div class="v150-control-group"><label for="v150RiskSlip">Glissement estimé par côté (%) <output id="v150RiskSlipOut">' + fmtNum(r.slippagePct, 2) + ' %</output></label><input type="range" id="v150RiskSlip" min="0" max="0.5" step="0.05" value="' + esc(r.slippagePct) + '"></div>' +
       "</div>" +
       '<div class="v150-stats">' +
       '<div class="v150-stat"><small>Marge initiale (exposition / levier)</small><strong>' + fmtNum(sim.initialMarginEur, 2) + ' €</strong><span class="v150-stat-sub">Seuil maintenance (' + fmtNum(sim.maintMarginRatePct, 2) + ' %) : ' + fmtNum(sim.maintMarginEur, 2) + " €</span></div>" +
-      '<div class="v150-stat"><small>Frictions (0,06 %/côté + glissement)</small><strong>' + fmtNum(sim.frictionsEur, 2) + ' €</strong><span class="v150-stat-sub">Frais A/R : ' + fmtNum(sim.feesRoundTripEur, 2) + " € · Gliss. : " + fmtNum(sim.slippageEur, 2) + " €</span></div>" +
+      '<div class="v150-stat"><small>Frictions (0,06 %/côté + glissement aller-retour)</small><strong>' + fmtNum(sim.frictionsEur, 2) + ' €</strong><span class="v150-stat-sub">Frais A/R : ' + fmtNum(sim.feesRoundTripEur, 2) + " € · Glissement aller-retour (entrée + sortie) : " + fmtNum(sim.slippageEur, 2) + " €</span></div>" +
       '<div class="v150-stat"><small>Distance estimée au seuil (non exacte)</small><strong>' + fmtNum(sim.estMaintMovePct, 2) + ' %</strong><span class="v150-stat-sub">Repère fictif ≈ ' + fmtNum(sim.estMaintPrice, 2) + " (base 100)</span></div>" +
       "</div>" +
       '<figure class="v150-figure">' + buildRiskShocksSvg(sim) + "</figure>" +
       '<table class="v150-shock-table"><thead><tr><th>Choc symétrique</th><th>Résultat net (frais incl.)</th><th>% du capital</th><th>État pédagogique</th></tr></thead><tbody>' + rowsHtml + "</tbody></table>" +
       '<p class="v150-lesson"><strong>À retenir :</strong> ' + esc(sim.pedagogicalNotes[0]) + " " + esc(sim.pedagogicalNotes[1]) + "</p>" +
       '<details class="v150-trace-details"><summary><span>Calcul et limites</span><span>Modèle fictif v1.5</span></summary>' +
-      '<p style="margin:6px 0 0;color:var(--text-muted)">' + esc(sim.pedagogicalNotes[2]) + " Frais alignés sur la référence PRISM : 0,06 % par côté (~0,12 % aller-retour) + glissement paramétrable. Dès que le seuil de maintenance est franchi, la simulation interrompt le calcul du résultat final.</p></details>" +
+      '<p style="margin:6px 0 0;color:var(--text-muted)">' + esc(sim.pedagogicalNotes[2]) + " Frais alignés sur la référence PRISM : 0,06 % par côté (~0,12 % aller-retour) + glissement aller-retour (entrée + sortie) paramétrable, compté à l’entrée et à la sortie. Dès que le seuil de maintenance est franchi, la simulation interrompt le calcul du résultat final.</p></details>" +
       renderTraceability(traceFictif, "Actif fictif base 100 · 4 chocs symétriques", "Cadre PRISM : levier ≤ 1× et risque ≤ 1 %/trade.");
   }
 
