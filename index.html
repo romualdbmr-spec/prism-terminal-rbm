@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>PRISM Terminal · v1.4.0 (OKX)</title>
+  <title>PRISM Terminal · v1.4.1 (OKX)</title>
   <meta name="description" content="Terminal graphique crypto temps réel OKX — Indicateurs PRISM, ÉTAT N55, MTF, Funding, Garde-fou et Replay.">
   <meta name="theme-color" content="#0B111A">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,8 +13,8 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="logo-prism.svg">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=1.4.0">
-  <link rel="stylesheet" href="ui_v140.css?v=1.4.0">
+  <link rel="stylesheet" href="styles.css?v=1.4.1">
+  <link rel="stylesheet" href="ui_v140.css?v=1.4.1">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -24,7 +24,7 @@
         <img src="logo-prism.svg" alt="Logo PRISM" class="brand-logo" width="32" height="32">
         <div class="brand-text">
           <span class="brand-title">PRISM Terminal</span>
-          <span class="brand-sub">v1.4.0 · Lecture seule OKX · 0 VIP · 0 lien affilié · 0 signal</span>
+          <span class="brand-sub">v1.4.1 · Lecture seule OKX · 0 VIP · 0 lien affilié · 0 signal</span>
         </div>
       </div>
 
@@ -75,7 +75,7 @@
           <button type="button" class="pill active" data-view="chart">Graphique</button>
           <button type="button" class="pill" data-view="bubbles">🫧 Bulles OKX</button>
         </div>
-        <button type="button" id="mcToggleBtn" class="btn-action v130-mc-btn" title="Ouvrir la Check-list Matin (3 voyants)"><span id="mcTopbarDot" class="mc-dot" data-state="amber"></span>Check-list Matin</button>
+        <button type="button" id="mcToggleBtn" class="btn-action v130-mc-btn" title="Ouvrir la Check-list Matin (3 voyants)"><span id="mcTopbarDot" class="mc-dot" data-state="unset"></span>Check-list Matin</button>
         <button type="button" id="econShortcutBtn" class="btn-action" title="Calendrier économique interactif (US / Europe / Japon)">📅 Éco</button>
         <button type="button" id="coldTrainToggleBtn" class="btn-action" title="Mode Entraînement à froid (bougie par bougie, 0 ordre réel)">🎯 Entraînement</button>
         <button id="replayToggleBtn" class="btn-action" title="Activer le mode Replay">⏮ Replay</button>
@@ -110,26 +110,28 @@
           <span id="mcTimestamp" class="small-muted">Reset quotidien automatique</span>
         </div>
         <div class="v130-mc-actions">
-          <span id="mcGlobalStatus" class="mc-global-pill" data-state="amber">—</span>
-          <button type="button" id="mcArchiveJournalBtn" class="btn-mini primary">Archiver dans le Journal</button>
+          <span id="mcGlobalStatus" class="mc-global-pill" data-state="unset">À renseigner</span>
           <button type="button" id="mcCloseBtn" class="btn-mini" aria-label="Fermer la Check-list Matin">✕</button>
         </div>
       </div>
       <div class="v130-mc-grid">
-        <button type="button" class="mc-light-card" data-mc-light="macro" data-state="amber">
-          <div class="mc-light-top"><span class="mc-dot-lg"></span><strong>1. Annonces macro &lt; 24 h vérifiées</strong><span class="mc-state-pill">Orange</span></div>
+        <button type="button" class="mc-light-card" data-mc-light="macro" data-state="unset">
+          <div class="mc-light-top"><span class="mc-dot-lg"></span><strong>1. Calendrier macro (&lt; 24 h)</strong><span class="mc-state-pill">À vérifier</span></div>
           <p id="mcMacroAutoNote" class="mc-light-note">Liaison automatique avec le Calendrier économique.</p>
         </button>
-        <button type="button" class="mc-light-card" data-mc-light="pressure" data-state="green">
-          <div class="mc-light-top"><span class="mc-dot-lg"></span><strong>2. Tension du marché (Indice PRISM) lue</strong><span class="mc-state-pill">Vert</span></div>
+        <button type="button" class="mc-light-card" data-mc-light="pressure" data-state="unavailable">
+          <div class="mc-light-top"><span class="mc-dot-lg"></span><strong>2. Indice de pression PRISM</strong><span class="mc-state-pill">Donnée indisponible</span></div>
           <p id="mcPressureLiveNote" class="mc-light-note">Cliquer pour basculer Vert / Orange / Rouge.</p>
         </button>
-        <button type="button" class="mc-light-card" data-mc-light="mindset" data-state="green">
-          <div class="mc-light-top"><span class="mc-dot-lg"></span><strong>3. Forme personnelle &amp; règles du jour</strong><span class="mc-state-pill">Vert</span></div>
+        <button type="button" class="mc-light-card" data-mc-light="mindset" data-state="unset">
+          <div class="mc-light-top"><span class="mc-dot-lg"></span><strong>3. Forme personnelle &amp; règles du jour</strong><span class="mc-state-pill">À renseigner</span></div>
           <p class="mc-light-note">Sommeil, calme, plafond de risque du jour validés avant d'observer le marché.</p>
         </button>
       </div>
-      <div id="mcArchiveHint" class="small-muted"></div>
+      <div class="v141-mc-footer">
+        <button type="button" id="mcArchiveJournalBtn" class="btn-mini primary">Archiver dans le Journal</button>
+        <div id="mcArchiveHint" class="small-muted"></div>
+      </div>
     </section>
 
     <!-- MODE ENTRAÎNEMENT À FROID (masquage bougies futures, 0 ordre réel) -->
@@ -335,7 +337,8 @@
             <button type="button" id="recenterBtn" class="btn-tool" title="Revenir sur la dernière bougie et réinitialiser l'échelle">⇥ Recentrer</button>
             <button type="button" id="fullscreenBtn" class="btn-tool" title="Masquer / afficher le panneau de droite">⛶ Plein écran</button>
             <button type="button" id="captureJournalBtn" class="btn-tool" title="Capturer le graphique dans le journal local">📷 Journal</button>
-            <button type="button" id="jumpPosBtn" class="btn-tool pos-shortcut" title="Afficher ou modifier ma position sur le graphique">📍 Position</button>
+            <button type="button" id="v141MarketNoteBtn" class="btn-tool v141-obs-btn" title="Ouvrir le journal pré-rempli avec cet actif, cette UT et le prix observé (sans enregistrement automatique)">+ Consigner une observation</button>
+            <button type="button" id="jumpPosBtn" class="btn-tool pos-shortcut" title="Afficher ou modifier ma simulation graphique">📍 Simulation</button>
           </div>
         </div>
 
@@ -377,7 +380,7 @@
           <div class="rsi-header" id="rsiHeaderBar">
             <span class="rsi-title">RSI (14) Couleurs · v4.3</span><button type="button" class="prism-help-btn" data-prism-help="rsi" aria-label="Comprendre le RSI Couleurs">?</button>
             <span id="rsiReadout" class="rsi-val">—</span>
-            <button type="button" id="divToggleBtn" class="div-chip active" title="Divergences régulières Bull / Bear">Div</button><button type="button" id="divHiddenBtn" class="div-chip" title="Divergences cachées H Bull / H Bear">Cachées</button><span id="divLastBadge" class="div-last">Dernière div : —</span><span class="rsi-legend">Zones 70 / 50 / 30 · Orange ≥70 ou ≤30</span>
+            <button type="button" id="divToggleBtn" class="div-chip" aria-pressed="false" title="Couche pédagogique facultative : divergences RSI régulières (désactivée par défaut)">Divergences RSI (pédagogique)</button><button type="button" id="divHiddenBtn" class="div-chip" title="Divergences cachées H Bull / H Bear">Cachées</button><span id="divLastBadge" class="div-last">Dernière div : —</span><span class="rsi-legend">Zones 70 / 50 / 30 · Orange ≥70 ou ≤30</span>
           </div>
           <div id="rsiChartWrap" class="rsi-chart-wrap">
             <div id="rsiChart" class="chart-canvas"></div>
@@ -952,6 +955,7 @@
               </div>
               <span id="v120PressureRegime" class="status-tag neutral">—</span>
             </div>
+            <p class="v141-neutral-disclaimer">Mesure de l'intensité du marché, sans indication directionnelle.</p>
             <div class="v120-pressure-top">
               <div class="v120-pressure-score" id="v120PressureScore">— / 100</div>
               <div class="v120-pressure-gauge" aria-hidden="true">
@@ -987,9 +991,9 @@
                 </div>
               </div>
               <div class="v120-sim-row">
-                <label class="v120-opt-label"><input type="checkbox" id="rsTargetToggle" checked> <span>Objectif pédagogique ($)</span></label>
+                <label class="v120-opt-label"><input type="checkbox" id="rsTargetToggle" checked> <span>Niveau simulé ($)</span></label>
                 <div class="v120-sim-inputs" id="rsTargetControls">
-                  <input type="range" id="rsTargetRange" min="1000" max="150000" step="1" value="47200" aria-label="Curseur objectif pédagogique">
+                  <input type="range" id="rsTargetRange" min="1000" max="150000" step="1" value="47200" aria-label="Curseur niveau simulé">
                   <input type="number" id="rsTargetNum" step="any" value="47200">
                 </div>
               </div>
@@ -1308,7 +1312,7 @@
                 <label for="guardCooldownMin">Pause (min)</label>
                 <input id="guardCooldownMin" type="number" min="1" max="120" step="1" value="15">
               </div>
-              <button type="button" id="guardStopHitBtn" class="btn-mini danger guard-stop-btn">🛑 Déclarer un stop touché</button>
+              <button type="button" id="guardStopHitBtn" class="btn-mini danger guard-stop-btn">🛑 Consigner un stop atteint</button>
               <button type="button" id="guardResetDayBtn" class="btn-mini" title="Remettre les compteurs du jour à zéro">↻ Jour</button>
             </div>
 
@@ -1327,7 +1331,7 @@
           <!-- CONTRÔLE EXPRESS 5 POINTS AVANT ENTRÉE (v1.0.1) -->
           <div class="card" id="expressCheckCard">
             <div class="card-head">
-              <h2>Contrôle express avant entrée (5 pts)</h2>
+              <h2>Vérification de mes règles (5 pts)</h2>
               <span id="expGlobalBadge" class="status-tag neutral">—</span>
             </div>
             <div class="guard-capital-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:12px;">
@@ -1361,7 +1365,7 @@
           <!-- MA POSITION SUR LE GRAPHIQUE (LECTURE SEULE) -->
           <div class="card" id="positionCard">
             <div class="card-head">
-              <h2>Ma position sur le graphique</h2>
+              <h2>Ma simulation graphique</h2>
               <span id="posChartBadge" class="status-tag neutral">Aucune</span>
             </div>
             <div class="form-grid">
@@ -1530,6 +1534,29 @@
         <!-- TAB 3: JOURNAL EN 1 CLIC -->
         <div class="tab-pane" id="tab-journal" role="tabpanel">
           <!-- COMPARATEUR 08h30 vs 20h30 (discipline & processus) -->
+          <div class="card">
+            <div class="card-head">
+              <h2>Journal · Nouvelle entrée</h2>
+              <span id="v141JournalSyncPill" class="badge v141-sync-pill" data-sync-state="local" title="État de la synchronisation cloud du journal">Sur cet appareil uniquement</span>
+            </div>
+            <form id="journalForm" class="journal-form">
+              <div class="form-row-2">
+                <select id="jAction">
+                  <option value="Entrée">Entrée</option>
+                  <option value="Sortie">Sortie</option>
+                  <option value="Observation">Observation</option>
+                </select>
+                <select id="jSide">
+                  <option value="LONG">Long</option>
+                  <option value="SHORT">Short</option>
+                  <option value="NEUTRE">Neutre</option>
+                </select>
+              </div>
+              <textarea id="jReason" rows="3" placeholder="Raison écrite obligatoire (setup, invalidation, état psychologique…)" required></textarea>
+              <button type="submit" class="btn-primary-full">Enregistrer dans le journal</button>
+            </form>
+          </div>
+
           <div class="card v130-mirror-card" id="v130JournalMirrorCard">
             <div class="card-head">
               <h2>Comparateur « 08h30 vs 20h30 »</h2>
@@ -1607,29 +1634,6 @@
           </div>
           <div class="card">
             <div class="card-head">
-              <h2>Enregistrer dans le journal</h2>
-              <span class="small-muted">Contexte auto-capturé</span>
-            </div>
-            <form id="journalForm" class="journal-form">
-              <div class="form-row-2">
-                <select id="jAction">
-                  <option value="Entrée">Entrée</option>
-                  <option value="Sortie">Sortie</option>
-                  <option value="Observation">Observation</option>
-                </select>
-                <select id="jSide">
-                  <option value="LONG">Long</option>
-                  <option value="SHORT">Short</option>
-                  <option value="NEUTRE">Neutre</option>
-                </select>
-              </div>
-              <textarea id="jReason" rows="3" placeholder="Raison écrite obligatoire (setup, invalidation, état psychologique…)" required></textarea>
-              <button type="submit" class="btn-primary-full">Enregistrer dans le journal</button>
-            </form>
-          </div>
-
-          <div class="card">
-            <div class="card-head">
               <h2>Historique local</h2>
               <div class="btn-row">
                 <button id="exportCsvBtn" class="btn-mini">CSV</button>
@@ -1668,7 +1672,8 @@
               <a href="https://www.bls.gov/schedule/news_release/" target="_blank" rel="noopener noreferrer">BLS (CPI/NFP) ↗</a>
               <a href="https://ec.europa.eu/eurostat/web/main/news/release-calendar" target="_blank" rel="noopener noreferrer">Eurostat ↗</a>
             </div>
-            <form id="v130EconAddForm" class="v130-econ-add" autocomplete="off">
+            <div class="v141-econ-toggle-row"><button type="button" id="v141ToggleEconAddBtn" class="btn-mini" aria-expanded="false">+ Ajouter au calendrier</button></div>
+            <form id="v130EconAddForm" class="v130-econ-add hidden" autocomplete="off">
               <input type="text" id="econAddTitle" class="econ-add-full" placeholder="Ajouter une annonce manuelle (ex. PCE Core US, BoJ…)" maxlength="90" required />
               <select id="econAddZone" aria-label="Zone">
                 <option value="US">États-Unis</option>
@@ -1730,17 +1735,17 @@
   </div>
 
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
-  <script src="freq_hist.js?v=1.4.0"></script>
-  <script src="lotb.js?v=1.4.0"></script>
-  <script src="v070.js?v=1.4.0"></script>
-  <script src="v080.js?v=1.4.0"></script>
-  <script src="v090.js?v=1.4.0"></script>
-  <script src="v100.js?v=1.4.0"></script>
-  <script src="app.js?v=1.4.0"></script>
-  <script src="v110.js?v=1.4.0"></script>
-  <script src="v130.js?v=1.4.0"></script>
-  <script src="v120.js?v=1.4.0"></script>
-  <script src="ui_v140.js?v=1.4.0"></script>
-  <script src="cloud_sync_v140.js?v=1.4.0"></script>
+  <script src="freq_hist.js?v=1.4.1"></script>
+  <script src="lotb.js?v=1.4.1"></script>
+  <script src="v070.js?v=1.4.1"></script>
+  <script src="v080.js?v=1.4.1"></script>
+  <script src="v090.js?v=1.4.1"></script>
+  <script src="v100.js?v=1.4.1"></script>
+  <script src="app.js?v=1.4.1"></script>
+  <script src="v110.js?v=1.4.1"></script>
+  <script src="v130.js?v=1.4.1"></script>
+  <script src="v120.js?v=1.4.1"></script>
+  <script src="ui_v140.js?v=1.4.1"></script>
+  <script src="cloud_sync_v140.js?v=1.4.1"></script>
 </body>
 </html>

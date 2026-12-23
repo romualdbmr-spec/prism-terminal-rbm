@@ -958,7 +958,19 @@
     // UI B : CHECK-LIST MATIN INTÉGRÉE (3 VOYANTS + RESET QUOTIDIEN)
     // -----------------------------------------------------------------------
     const LIGHT_CYCLE = ["green", "amber", "red"];
-    const LIGHT_LABELS = { green: "Vert", amber: "Orange", red: "Rouge" };
+    const LIGHT_LABELS = {
+      unset: "À renseigner",
+      unavailable: "Donnée indisponible",
+      green: "Validé",
+      amber: "Vigilance",
+      red: "Alerte"
+    };
+
+    function isPressureAvailable() {
+      const pScoreEl = $("v120PressureScore");
+      const raw = (pScoreEl && pScoreEl.textContent ? pScoreEl.textContent : "").trim();
+      return /\d+/.test(raw) && !raw.startsWith("—") && !raw.startsWith("--");
+    }
 
     function loadMorningChecklist() {
       const today = getParisDateKey(Date.now());
@@ -967,19 +979,19 @@
       const def = {
         dateKey: today,
         updatedAt: null,
-        macro: macroAlert.active ? "amber" : "green",
+        macro: macroAlert.active ? "amber" : "unset",
         macroAuto: macroAlert.active,
-        pressure: "green",
-        mindset: "green"
+        pressure: "unset",
+        mindset: "unset"
       };
       try {
         const raw = JSON.parse(safeStorageGet(STORAGE.checklist, "null") || "null");
         if (raw && raw.dateKey === today) {
-          if (macroAlert.active && raw.macro === "green" && !raw.macroManualOverride) {
+          if (macroAlert.active && (raw.macro === "green" || raw.macro === "unset") && !raw.macroManualOverride) {
             raw.macro = "amber";
             raw.macroAuto = true;
           } else if (!macroAlert.active && raw.macroAuto && !raw.macroManualOverride) {
-            raw.macro = "green";
+            raw.macro = "unset";
             raw.macroAuto = false;
           }
           return raw;
@@ -998,14 +1010,24 @@
     function renderMorningChecklist() {
       const data = loadMorningChecklist();
       const macroAlert = hasHighImpactWithin24h(uiState.economicEvents, Date.now());
+      const pressureAvail = isPressureAvailable();
+
+      const effStates = {
+        macro: data.macro || "unset",
+        pressure: pressureAvail ? (data.pressure || "unset") : "unavailable",
+        mindset: data.mindset || "unset"
+      };
 
       ["macro", "pressure", "mindset"].forEach((key) => {
-        const val = data[key] || "green";
+        const val = effStates[key];
         const btn = document.querySelector('[data-mc-light="' + key + '"]');
         if (btn) {
           btn.dataset.state = val;
           const badge = btn.querySelector(".mc-state-pill");
-          if (badge) badge.textContent = LIGHT_LABELS[val] || "Vert";
+          if (badge) {
+            if (key === "macro" && val === "unset") badge.textContent = "À vérifier";
+            else badge.textContent = LIGHT_LABELS[val] || "À renseigner";
+          }
         }
       });
 
@@ -1013,41 +1035,67 @@
       if (autoNote) {
         if (macroAlert.active) {
           const nextEv = macroAlert.events[0];
-          autoNote.textContent = "Liaison calendrier : " + macroAlert.count + " annonce(s) Fort impact < 24 h (ex. " + nextEv.title + " · " + formatCountdown(nextEv.timestampMs - Date.now()) + ").";
+          autoNote.textContent = "Calendrier macro : " + macroAlert.count + " annonce(s) Fort impact < 24 h (ex. " + nextEv.title + " · " + formatCountdown(nextEv.timestampMs - Date.now()) + ").";
           autoNote.classList.remove("hidden");
         } else {
-          autoNote.textContent = "Aucune annonce Fort impact détectée dans les 24 h.";
+          autoNote.textContent = "Calendrier macro : aucune annonce Fort impact < 24 h · Cliquer pour confirmer la lecture.";
         }
       }
 
       const pScoreEl = $("v120PressureScore");
       const mcPressNote = $("mcPressureLiveNote");
-      if (mcPressNote && pScoreEl) {
-        const scoreTxt = (pScoreEl.textContent || "—").trim(); mcPressNote.textContent = "Indice de Pression PRISM actuel : " + (scoreTxt.includes("/ 100") ? scoreTxt : scoreTxt + " / 100");
+      if (mcPressNote) {
+        if (!pressureAvail) {
+          mcPressNote.textContent = "Indice de Pression PRISM : donnée indisponible (— / 100) · Validation impossible sans flux actif.";
+        } else {
+          const scoreTxt = (pScoreEl.textContent || "—").trim();
+          mcPressNote.textContent = "Indice de Pression PRISM actuel : " + (scoreTxt.includes("/ 100") ? scoreTxt : scoreTxt + " / 100") + " · Mesure d'intensité sans direction.";
+        }
       }
 
       const tsEl = $("mcTimestamp");
       if (tsEl) {
-        tsEl.textContent = data.updatedAt ? ("Horodaté : " + data.updatedAt) : ("Séance du " + data.dateKey + " (reset quotidien auto)");
+        tsEl.textContent = data.updatedAt ? ("Horodaté : " + data.updatedAt) : ("Séance du " + data.dateKey + " (réinitialisé à chaque nouvelle journée)");
       }
 
-      // Summary dot on topbar button
-      const states = [data.macro, data.pressure, data.mindset];
-      const worst = states.includes("red") ? "red" : (states.includes("amber") ? "amber" : "green");
+      const states = [effStates.macro, effStates.pressure, effStates.mindset];
+      let worst = "unset";
+      if (states.includes("red")) worst = "red";
+      else if (states.includes("amber")) worst = "amber";
+      else if (states.includes("unavailable")) worst = "unavailable";
+      else if (states.includes("unset")) worst = "unset";
+      else if (states.every((st) => st === "green") && pressureAvail) worst = "green";
+
       const topDot = $("mcTopbarDot");
       if (topDot) topDot.dataset.state = worst;
+      const quickDot = document.querySelector("#v140McQuickPill .mc-dot");
+      if (quickDot) quickDot.dataset.state = worst;
+
       const statusEl = $("mcGlobalStatus");
       if (statusEl) {
         statusEl.dataset.state = worst;
-        statusEl.textContent = worst === "red"
-          ? "Voyant rouge actif — prudence maximale / pas de précipitation"
-          : (worst === "amber" ? "Vigilance (orange) — contexte à surveiller avant toute décision" : "3 voyants au vert — discipline prête");
+        if (worst === "red") {
+          statusEl.textContent = "Alerte active — prudence maximale / pas de précipitation";
+        } else if (worst === "amber") {
+          statusEl.textContent = "Vigilance (orange) — contexte à surveiller avant toute décision";
+        } else if (worst === "unavailable") {
+          statusEl.textContent = "Donnée indisponible — Indice PRISM en attente";
+        } else if (worst === "unset") {
+          statusEl.textContent = "À renseigner — vérifie tes repères avant la séance";
+        } else {
+          statusEl.textContent = "3 repères vérifiés — Préparation complétée";
+        }
       }
 
-      // Also sync into Morning Mirror summary preview
       const mirSum = $("jmChecklistPreview");
       if (mirSum) {
-        mirSum.textContent = "Macro: " + LIGHT_LABELS[data.macro] + " · Tension: " + LIGHT_LABELS[data.pressure] + " · Forme: " + LIGHT_LABELS[data.mindset];
+        mirSum.textContent = "Macro: " + (effStates.macro === "unset" ? "À vérifier" : LIGHT_LABELS[effStates.macro])
+          + " · Indice PRISM: " + LIGHT_LABELS[effStates.pressure]
+          + " · Forme: " + LIGHT_LABELS[effStates.mindset];
+      }
+
+      if (window.PRISM_UI_V140 && typeof window.PRISM_UI_V140.refreshTodaySummary === "function") {
+        window.PRISM_UI_V140.refreshTodaySummary();
       }
     }
 
@@ -1073,21 +1121,38 @@
       document.querySelectorAll("[data-mc-light]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const key = btn.dataset.mcLight;
+          if (key === "pressure" && !isPressureAvailable()) {
+            renderMorningChecklist();
+            return;
+          }
           const data = loadMorningChecklist();
-          const curIdx = LIGHT_CYCLE.indexOf(data[key] || "green");
-          data[key] = LIGHT_CYCLE[(curIdx + 1) % LIGHT_CYCLE.length];
+          const curIdx = LIGHT_CYCLE.indexOf(data[key]);
+          data[key] = curIdx === -1 ? "green" : LIGHT_CYCLE[(curIdx + 1) % LIGHT_CYCLE.length];
           if (key === "macro") data.macroManualOverride = true;
           saveMorningChecklist(data);
         });
       });
 
+      const econToggleBtn = $("v141ToggleEconAddBtn");
+      const econForm = $("v130EconAddForm");
+      if (econToggleBtn && econForm) {
+        econToggleBtn.addEventListener("click", () => {
+          const willOpen = econForm.classList.contains("hidden");
+          econForm.classList.toggle("hidden", !willOpen);
+          econToggleBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+          econToggleBtn.textContent = willOpen ? "− Masquer le formulaire" : "+ Ajouter au calendrier";
+        });
+      }
+
       const archBtn = $("mcArchiveJournalBtn");
       if (archBtn) {
         archBtn.addEventListener("click", () => {
           const data = loadMorningChecklist();
-          const reason = "Check-list Matin (" + data.dateKey + ") — Macro : " + LIGHT_LABELS[data.macro]
-            + " | Tension PRISM : " + LIGHT_LABELS[data.pressure]
-            + " | Forme & règles : " + LIGHT_LABELS[data.mindset] + ".";
+          const pAvail = isPressureAvailable();
+          const pLbl = pAvail ? (LIGHT_LABELS[data.pressure] || "À renseigner") : "Donnée indisponible";
+          const reason = "Routine du jour (" + data.dateKey + ") — Macro : " + (data.macro === "unset" ? "À vérifier" : (LIGHT_LABELS[data.macro] || "À vérifier"))
+            + " | Indice PRISM : " + pLbl
+            + " | Forme & règles : " + (LIGHT_LABELS[data.mindset] || "À renseigner") + ".";
           appendToMainJournal({
             action: "Observation",
             side: "NEUTRE",
@@ -1098,6 +1163,12 @@
             hint.textContent = "✓ Archivée dans le Journal du jour (" + getParisDateTimeStr(Date.now()) + ").";
           }
         });
+      }
+
+      const pScoreEl = $("v120PressureScore");
+      if (pScoreEl && typeof MutationObserver !== "undefined") {
+        const obs = new MutationObserver(() => renderMorningChecklist());
+        obs.observe(pScoreEl, { childList: true, characterData: true, subtree: true });
       }
 
       renderMorningChecklist();

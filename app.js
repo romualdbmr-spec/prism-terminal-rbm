@@ -59,7 +59,7 @@
     latestSR: { resistances: [], supports: [] },
     latestTech: null,
     latestCopilotText: "",
-    div: { regular: true, hidden: false, last: null, count: 0 },
+    div: { regular: false, hidden: false, last: null, count: 0 },
     drawMode: null,        // null | "hline" | "trendline"
     drawPendingPoint: null,
     layers: { bb: true, ema: true, sr: true, sessions: true, retLevels: true },
@@ -962,9 +962,16 @@
     const light = state.theme === "light";
     return {
       bg: light ? "#FFFFFF" : "#0B111A",
-      text: light ? "#334155" : "#93A4B8",
-      grid: light ? "rgba(148, 163, 184, 0.20)" : "rgba(36, 52, 75, 0.45)",
-      border: light ? "#CBD5E1" : "#24344B"
+      text: light ? "#182230" : "#93A4B8",
+      grid: light ? "rgba(24, 34, 48, 0.08)" : "rgba(36, 52, 75, 0.45)",
+      border: light ? "#CBD5E1" : "#24344B",
+      up: light ? "#087F5B" : "#22C55E",
+      down: light ? "#B83A49" : "#F87171",
+      bbEdge: light ? "rgba(109, 40, 217, 0.72)" : "rgba(167, 139, 250, 0.65)",
+      bbMid: light ? "rgba(109, 40, 217, 0.45)" : "rgba(167, 139, 250, 0.35)",
+      ema20: light ? "#036887" : "#38BDF8",
+      ema50: light ? "#925A08" : "#FFB454",
+      ema200: light ? "#9D174D" : "#EC94AB"
     };
   }
 
@@ -1109,6 +1116,15 @@
     };
     mainChart.applyOptions(opts);
     rsiChart.applyOptions(opts);
+    try {
+      if (candleSeries) candleSeries.applyOptions({ upColor: c.up, downColor: c.down, borderUpColor: c.up, borderDownColor: c.down, wickUpColor: c.up, wickDownColor: c.down });
+      if (bbUpperSeries) bbUpperSeries.applyOptions({ color: c.bbEdge });
+      if (bbMidSeries) bbMidSeries.applyOptions({ color: c.bbMid });
+      if (bbLowerSeries) bbLowerSeries.applyOptions({ color: c.bbEdge });
+      if (ema20Series) ema20Series.applyOptions({ color: c.ema20 });
+      if (ema50Series) ema50Series.applyOptions({ color: c.ema50 });
+      if (ema200Series) ema200Series.applyOptions({ color: c.ema200 });
+    } catch (_) {}
   }
 
   function clearSRLines() {
@@ -1168,7 +1184,9 @@
       sr.resistances.forEach((px, idx) => {
         srPriceLines.push(candleSeries.createPriceLine({
           price: px,
-          color: "rgba(248, 113, 113, 0.60)",
+          color: "#F87171",
+          axisLabelColor: "#F87171",
+          axisLabelTextColor: "#06131F",
           lineWidth: 1,
           lineStyle: 2,
           axisLabelVisible: true,
@@ -1178,7 +1196,9 @@
       sr.supports.forEach((px, idx) => {
         srPriceLines.push(candleSeries.createPriceLine({
           price: px,
-          color: "rgba(34, 197, 94, 0.60)",
+          color: "#22C55E",
+          axisLabelColor: "#22C55E",
+          axisLabelTextColor: "#06131F",
           lineWidth: 1,
           lineStyle: 2,
           axisLabelVisible: true,
@@ -1303,6 +1323,8 @@
       retLevelPriceLines.push(candleSeries.createPriceLine({
         price: activeEval.inv,
         color: "#F59E0B",
+        axisLabelColor: "#F59E0B",
+        axisLabelTextColor: "#06131F",
         lineWidth: 1,
         lineStyle: LightweightCharts.LineStyle.Dotted,
         axisLabelVisible: true,
@@ -1655,6 +1677,8 @@
       positionPriceLines.push(candleSeries.createPriceLine({
         price: pos.stop,
         color: "#F87171",
+        axisLabelColor: "#F87171",
+        axisLabelTextColor: "#06131F",
         lineWidth: 2,
         lineStyle: 2,
         axisLabelVisible: true,
@@ -1666,6 +1690,8 @@
       positionPriceLines.push(candleSeries.createPriceLine({
         price: pos.tp,
         color: "#22C55E",
+        axisLabelColor: "#22C55E",
+        axisLabelTextColor: "#06131F",
         lineWidth: 2,
         lineStyle: 2,
         axisLabelVisible: true,
@@ -1862,6 +1888,8 @@
         const pl = candleSeries.createPriceLine({
           price: item.price,
           color: "#F59E0B",
+          axisLabelColor: "#F59E0B",
+          axisLabelTextColor: "#06131F",
           lineWidth: 2,
           lineStyle: 0,
           axisLabelVisible: true,
@@ -2581,7 +2609,7 @@
         posBullets.push(stopLine + ".");
       }
     } else {
-      posBullets.push("Aucune position tracée sur cet actif (saisissable dans Garde-fou → Ma position sur le graphique).");
+      posBullets.push("Aucune simulation tracée sur cet actif (saisissable dans Garde-fou → Ma simulation graphique).");
     }
 
     // 5. Flux & positionnement macro (0 € : COT CFTC + Argent entrant)
@@ -2824,7 +2852,8 @@
       const ls = rsiChart.addLineSeries({ color: col, lineWidth: 2, lineStyle: d.hidden ? 2 : 0, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceScaleId: "right" });
       ls.setData([{ time: candles[d.a.i].time, value: d.a.v }, { time: candles[d.b.i].time, value: d.b.v }]);
       divSeries.push(ls);
-      markers.push({ time: candles[d.b.i].time, position: bull ? "belowBar" : "aboveBar", color: col, shape: bull ? "arrowUp" : "arrowDown", text: d.type });
+      const pedLabel = d.hidden ? (bull ? "Div. cachée H" : "Div. cachée B") : (bull ? "Div. haussière" : "Div. baissière");
+      markers.push({ time: candles[d.b.i].time, position: bull ? "belowBar" : "aboveBar", color: col, shape: "circle", text: pedLabel });
     }
     markers.sort((x, y) => x.time - y.time);
     rsiSeries.setMarkers(markers);
@@ -2833,10 +2862,14 @@
     state.div.last = last ? { type: last.type, time: candles[last.b.i].time, barsAgo: candles.length - 1 - last.b.i } : null;
     const el = document.getElementById("divLastBadge");
     if (el) {
-      if (state.div.last) {
-        el.textContent = `Dernière div : ${state.div.last.type} (il y a ${state.div.last.barsAgo} bougies)`;
+      if (!state.div.regular && !state.div.hidden) {
+        el.textContent = "Divergences RSI : désactivées";
+        el.className = "div-last";
+      } else if (state.div.last) {
+        const lbl = state.div.last.type.includes("Bull") ? "haussière" : "baissière";
+        el.textContent = `Dernière div. (${lbl}) : il y a ${state.div.last.barsAgo} bougies`;
         el.className = "div-last " + (state.div.last.type.includes("Bull") ? "bull" : "bear");
-      } else { el.textContent = "Dernière div : —"; el.className = "div-last"; }
+      } else { el.textContent = "Dernière div. : aucune"; el.className = "div-last"; }
     }
   }
 
@@ -3463,7 +3496,7 @@
 
     // Divergences RSI toggles
     document.getElementById("divToggleBtn").addEventListener("click", (e) => {
-      state.div.regular = !state.div.regular; e.currentTarget.classList.toggle("active", state.div.regular); rerenderCurrent();
+      state.div.regular = !state.div.regular; e.currentTarget.classList.toggle("active", state.div.regular); e.currentTarget.setAttribute("aria-pressed", state.div.regular ? "true" : "false"); rerenderCurrent();
     });
     document.getElementById("divHiddenBtn").addEventListener("click", (e) => {
       state.div.hidden = !state.div.hidden; e.currentTarget.classList.toggle("active", state.div.hidden); rerenderCurrent();
@@ -3576,9 +3609,14 @@
     // Theme toggle
     const applyTheme = () => {
       document.documentElement.setAttribute("data-theme", state.theme);
-      document.getElementById("themeToggleBtn").textContent = state.theme === "dark" ? "☀️" : "🌙";
-      localStorage.setItem(STORAGE_KEYS.theme, state.theme);
+      const tBtn = document.getElementById("themeToggleBtn");
+      if (tBtn) tBtn.textContent = state.theme === "dark" ? "☀️" : "🌙";
+      try { localStorage.setItem(STORAGE_KEYS.theme, state.theme); } catch (_) {}
       applyChartTheme();
+    };
+    window.PRISM_SET_THEME = (nextTheme) => {
+      state.theme = nextTheme === "light" ? "light" : "dark";
+      applyTheme();
     };
     document.getElementById("themeToggleBtn").addEventListener("click", () => {
       state.theme = state.theme === "dark" ? "light" : "dark";
@@ -6039,7 +6077,7 @@
       else if (statuses.includes("danger")) { badge.textContent = "Plafond dépassé"; badge.className = "status-tag bear"; }
       else if (statuses.includes("warn")) { badge.textContent = "Point d'attention"; badge.className = "status-tag warn"; }
       else if (statuses.every(s => s === "ok")) { badge.textContent = "4/4 conformes"; badge.className = "status-tag bull"; }
-      else { badge.textContent = "Incomplet"; badge.className = "status-tag neutral"; }
+      else { badge.textContent = "Règles à vérifier"; badge.className = "status-tag neutral"; }
     }
   }
 

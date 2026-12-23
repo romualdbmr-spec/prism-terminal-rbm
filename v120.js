@@ -494,7 +494,9 @@
       activeLabels.push("Inval. " + fmtPxSmart(v120State.smc.lastInvalidation));
       v120State.smc.priceLines.push(series.createPriceLine({
         price: v120State.smc.lastInvalidation,
-        color: "#EC94AB",
+        color: "#F59E0B",
+        axisLabelColor: "#F59E0B",
+        axisLabelTextColor: "#06131F",
         lineWidth: 2,
         lineStyle: 1,
         axisLabelVisible: true,
@@ -697,7 +699,19 @@
     const listEl = $("v120PressurePillars");
     if (!scoreEl || !listEl) return;
 
+    const bridge = getBridge();
+    const st = bridge ? bridge.getState() : null;
+    const hasLive = Boolean(st && ((st.candles1D && st.candles1D.length > 0) || st.latestMtfEvals || st.latestRsi != null || st.funding != null));
     const data = computePressureIndex();
+    if (!hasLive) {
+      scoreEl.textContent = "— / 100";
+      if (badgeEl) {
+        badgeEl.textContent = "Donnée indisponible";
+        badgeEl.className = "status-tag neutral";
+      }
+      if (fillEl) fillEl.style.width = "0%";
+      return;
+    }
     scoreEl.textContent = data.globalScore + " / 100";
     if (badgeEl) {
       badgeEl.textContent = data.regime;

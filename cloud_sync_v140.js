@@ -343,6 +343,100 @@
     }
   }
 
+  let currentSyncState = { state: "local", label: "Sur cet appareil uniquement", lastAt: null, detail: "" };
+
+  function formatParisHHMM(d) {
+    try {
+      const parts = new Intl.DateTimeFormat("fr-FR", {
+        timeZone: "Europe/Paris",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      }).formatToParts(d || new Date());
+      const hh = (parts.find((p) => p.type === "hour") || {}).value || "00";
+      const mm = (parts.find((p) => p.type === "minute") || {}).value || "00";
+      return hh + " h " + mm;
+    } catch (_) {
+      const now = d || new Date();
+      return String(now.getHours()).padStart(2, "0") + " h " + String(now.getMinutes()).padStart(2, "0");
+    }
+  }
+
+  function applySyncStateToEl(el, st) {
+    if (!el) return;
+    el.dataset.syncState = st.state;
+    el.textContent = st.label;
+    el.classList.toggle("is-clickable", st.state === "error");
+    if (st.state === "error") {
+      el.setAttribute("role", "button");
+      el.setAttribute("tabindex", "0");
+      el.title = "Cliquer pour réessayer la synchronisation";
+    } else {
+      el.removeAttribute("role");
+      el.removeAttribute("tabindex");
+      el.title = st.detail || st.label;
+    }
+  }
+
+  function broadcastSyncState(state, detail) {
+    let label = "Sur cet appareil uniquement";
+    let lastAt = currentSyncState.lastAt;
+    if (state === "pending") {
+      label = "Enregistré ici · En attente";
+    } else if (state === "synced") {
+      lastAt = formatParisHHMM(new Date());
+      label = "Synchronisé à " + lastAt;
+    } else if (state === "error") {
+      label = "Échec · Réessayer";
+    }
+    currentSyncState = { state, label, lastAt, detail: detail || label };
+
+    applySyncStateToEl(document.getElementById("v141JournalSyncPill"), currentSyncState);
+    applySyncStateToEl(document.getElementById("v141TodaySyncPill"), currentSyncState);
+
+    const hdrBtn = document.getElementById("v141CloudHeaderBtn");
+    if (hdrBtn) {
+      hdrBtn.dataset.syncState = state;
+      const dot = hdrBtn.querySelector(".v141-cloud-badge");
+      if (dot) {
+        dot.textContent = state === "synced" ? "✓" : (state === "pending" ? "…" : (state === "error" ? "!" : ""));
+      }
+      hdrBtn.title = "Synchro journal : " + label;
+    }
+    const popStatus = document.getElementById("v141CloudPopoverStatus");
+    if (popStatus) {
+      popStatus.textContent = label;
+      popStatus.dataset.syncState = state;
+    }
+    const popDetail = document.getElementById("v141CloudPopoverDetail");
+    if (popDetail) {
+      popDetail.textContent = detail || (state === "local" ? "Aucune clé cloud active. Tes notes restent sur cet appareil." : label);
+    }
+  }
+
+  function triggerRetryIfError(el) {
+    if (!el || el.dataset.v141RetryBound) return;
+    el.dataset.v141RetryBound = "1";
+    const handler = async () => {
+      if (currentSyncState.state !== "error") return;
+      broadcastSyncState("pending", "Nouvelle tentative de synchronisation…");
+      try {
+        const r = await syncNow();
+        if (r && r.ok) {
+          broadcastSyncState("synced", "Synchro OK (" + r.total + " entrées).");
+        } else {
+          broadcastSyncState("local", "Saisis d'abord ta clé privée de synchro.");
+        }
+      } catch (e) {
+        broadcastSyncState("error", "Échec : " + (e && e.message ? e.message : e));
+      }
+    };
+    el.addEventListener("click", handler);
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handler(); }
+    });
+  }
+
   function mountUiCard() {
     const tab = document.getElementById("tab-journal");
     if (!tab || document.getElementById("prismCloudSyncCard")) return;
@@ -351,7 +445,7 @@
     card.id = "prismCloudSyncCard";
     card.className = "card prism-cloud-card";
     card.innerHTML = [
-      '<div class="card-head"><h3>Synchro Cloud privée (Supabase)</h3><span id="prismCloudStatusBadge" class="badge">Non configurée</span></div>',
+      '<div class="card-head"><h3>Synchro Cloud privée (Supabase)</h3><span id="prismCloudStatusBadge" class="badge">Sur cet appareil</span></div>',
       '<p class="card-note">Synchronise automatiquement ton journal entre iPhone, iPad et ordinateur. Ta clé reste stockée uniquement sur cet appareil (jamais dans le code).</p>',
       '<div class="prism-cloud-controls">',
       '  <input type="password" id="prismCloudKeyInput" class="prism-cloud-input" placeholder="Clé privée de synchro (24+ car.)" autocomplete="off" aria-label="Clé privée de synchronisation">',
@@ -364,53 +458,58 @@
       '<p id="prismCloudMsg" class="card-note prism-cloud-msg"></p>',
     ].join("\n");
 
-    tab.prepend(card);
+    tab.appendChild(card);
 
     const badge = document.getElementById("prismCloudStatusBadge");
     const input = document.getElementById("prismCloudKeyInput");
     const msg = document.getElementById("prismCloudMsg");
 
-    function updateStatus(text, isOk) {
+    function updateStatus(text, isOk, syncStateOverride) {
       if (badge) {
-        badge.textContent = isOk ? "Active" : "Non configurée";
+        badge.textContent = isOk ? "Active" : "Sur cet appareil";
         badge.className = isOk ? "badge prism-cloud-badge-ok" : "badge";
       }
       if (msg && text) msg.textContent = text;
+      if (syncStateOverride) broadcastSyncState(syncStateOverride, text);
     }
 
+    triggerRetryIfError(document.getElementById("v141JournalSyncPill"));
+
     if (getSyncKey().length >= 24) {
-      updateStatus("Clé enregistrée localement. Synchronisation prête.", true);
+      updateStatus("Clé enregistrée localement. Synchronisation prête.", true, "pending");
+    } else {
+      broadcastSyncState("local", "Tes entrées restent enregistrées sur cet appareil uniquement.");
     }
 
     document.getElementById("prismCloudSaveBtn").addEventListener("click", async () => {
       try {
         setSyncKey(input.value);
         input.value = "";
-        updateStatus("Clé enregistrée. Synchronisation en cours...", true);
+        updateStatus("Clé enregistrée. Synchronisation en cours...", true, "pending");
         const r = await syncNow();
-        updateStatus("Synchro OK (" + r.total + " entrées, +" + r.added + " importées, +" + r.pushed + " envoyées).", true);
+        updateStatus("Synchro OK (" + r.total + " entrées, +" + r.added + " importées, +" + r.pushed + " envoyées).", true, "synced");
       } catch (e) {
-        updateStatus("Erreur : " + (e.message || e), false);
+        updateStatus("Erreur : " + (e.message || e), false, "error");
       }
     });
 
     document.getElementById("prismCloudSyncBtn").addEventListener("click", async () => {
       try {
-        updateStatus("Synchronisation en cours...", getSyncKey().length >= 24);
+        updateStatus("Synchronisation en cours...", getSyncKey().length >= 24, "pending");
         const r = await syncNow();
         if (!r.ok) {
-          updateStatus("Saisis d'abord ta clé privée de synchro.", false);
+          updateStatus("Saisis d'abord ta clé privée de synchro.", false, "local");
         } else {
-          updateStatus("Synchro OK (" + r.total + " entrées, +" + r.added + " importées, +" + r.pushed + " envoyées).", true);
+          updateStatus("Synchro OK (" + r.total + " entrées, +" + r.added + " importées, +" + r.pushed + " envoyées).", true, "synced");
         }
       } catch (e) {
-        updateStatus("Erreur synchro : " + (e.message || e), getSyncKey().length >= 24);
+        updateStatus("Erreur synchro : " + (e.message || e), getSyncKey().length >= 24, "error");
       }
     });
 
     document.getElementById("prismCloudClearBtn").addEventListener("click", () => {
       clearSyncKey();
-      updateStatus("Déconnecté sur cet appareil (le journal local reste conservé).", false);
+      updateStatus("Déconnecté sur cet appareil (le journal local reste conservé).", false, "local");
     });
   }
 
@@ -423,14 +522,21 @@
     deleteFromCloud,
     syncNow,
     importFromHash,
+    getSyncState: () => ({ ...currentSyncState }),
+    refreshSyncBadges: () => {
+      applySyncStateToEl(document.getElementById("v141JournalSyncPill"), currentSyncState);
+      applySyncStateToEl(document.getElementById("v141TodaySyncPill"), currentSyncState);
+      triggerRetryIfError(document.getElementById("v141JournalSyncPill"));
+      triggerRetryIfError(document.getElementById("v141TodaySyncPill"));
+    }
   };
 
   function showPendingImport(res) {
     if (!res || !res.imported) return false;
+    const detail = res.imported + " entrée(s) importée(s) en local uniquement. Clique sur « Synchroniser » pour les envoyer dans ton cloud.";
     const msg = document.getElementById("prismCloudMsg");
-    if (msg) {
-      msg.textContent = res.imported + " entrée(s) importée(s) en local uniquement. Clique sur « Synchroniser » pour les envoyer dans ton cloud.";
-    }
+    if (msg) msg.textContent = detail;
+    broadcastSyncState("pending", detail);
     return true;
   }
 
@@ -448,13 +554,15 @@
             badge.textContent = "Active";
             badge.className = "badge prism-cloud-badge-ok";
           }
-          if (msg) {
-            msg.textContent = "Synchro auto OK (" + r.total + " entrées, +" + r.added + " importées).";
-          }
+          const okTxt = "Synchro auto OK (" + r.total + " entrées, +" + r.added + " importées).";
+          if (msg) msg.textContent = okTxt;
+          broadcastSyncState("synced", okTxt);
         }
       }).catch((e) => {
+        const errTxt = "Synchro auto indisponible : " + (e && e.message ? e.message : e);
         const msg = document.getElementById("prismCloudMsg");
-        if (msg) msg.textContent = "Synchro auto indisponible : " + (e && e.message ? e.message : e);
+        if (msg) msg.textContent = errTxt;
+        broadcastSyncState("error", errTxt);
       });
     }
   });
