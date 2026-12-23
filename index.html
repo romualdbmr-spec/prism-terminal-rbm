@@ -15,6 +15,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="styles.css?v=1.4.1">
   <link rel="stylesheet" href="ui_v140.css?v=1.4.1">
+  <link rel="stylesheet" href="v150_observatoire.css?v=1.5.0">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -440,7 +441,13 @@
           <button class="side-tab" data-tab="guard" role="tab" aria-selected="false">Garde-fou</button>
           <button class="side-tab" data-tab="journal" role="tab" aria-selected="false">Journal <span id="journalCountBadge" class="count-pill">0</span></button>
           <button class="side-tab" data-tab="calendar" role="tab" aria-selected="false">Calendrier</button>
+          <button class="side-tab" data-tab="observatoire" role="tab" aria-selected="false">Observatoire v1.5</button>
         </nav>
+
+        <!-- TAB OBSERVATOIRE & LABO v1.5 -->
+        <div class="tab-pane" id="tab-observatoire" role="tabpanel">
+          <div id="v150ObservatoireRoot"></div>
+        </div>
 
         <!-- TAB ANALYSES (v0.9.0 : Fiche d'analyse crypto + Santé du portefeuille + Diagnostic positions en cours) -->
         <div class="tab-pane" id="tab-analyses" role="tabpanel">
@@ -1747,5 +1754,7 @@
   <script src="v120.js?v=1.4.1"></script>
   <script src="ui_v140.js?v=1.4.1"></script>
   <script src="cloud_sync_v140.js?v=1.4.1"></script>
+  <script src="v150_core.js?v=1.5.0"></script>
+  <script src="v150_observatoire.js?v=1.5.0"></script>
 </body>
 </html>

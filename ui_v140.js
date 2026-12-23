@@ -33,7 +33,7 @@
       label: "Marché",
       shortLabel: "Marché",
       hint: "Graphique PRISM & Multi-actifs · Niveaux & biais · Dérivés · Listes",
-      tabs: ["prism", "lotb", "deriv", "lists"],
+      tabs: ["prism", "observatoire", "lotb", "deriv", "lists"],
       defaultTab: "prism",
       quickSubs: [],
       icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>'
@@ -43,7 +43,7 @@
       label: "S'entraîner",
       shortLabel: "S'entraîner",
       hint: "Entraînement à froid · Simulateur frais & glissement · Performance",
-      tabs: ["perf", "prism"],
+      tabs: ["perf", "observatoire", "prism"],
       defaultTab: "perf",
       quickSubs: [
         { id: "v140QuickFee", label: "Frais & glissement", targetTab: "prism", scrollTo: "#rsSlipNum" }
