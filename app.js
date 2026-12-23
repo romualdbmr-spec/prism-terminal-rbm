@@ -2985,6 +2985,13 @@
     const entries = Object.entries(obj.data).filter(([k, v]) => k.startsWith("prism_") && typeof v === "string");
     if (!entries.length) { setBackupStatus("Sauvegarde vide", "warn"); return false; }
     for (const [k, v] of entries) localStorage.setItem(k, v);
+    // v1.6.2 (R2) : horodate les positions restaurées et lève leurs éventuels tombstones locaux.
+    if (entries.some(([k]) => k === STORAGE_KEYS.positions)) {
+      const cs = window.PrismCloudSync || window.PRISMCloudSync;
+      if (cs && typeof cs.markPositionsImported === "function") {
+        try { cs.markPositionsImported(Object.keys(getSavedPositions())); } catch (_) {}
+      }
+    }
     state.theme = localStorage.getItem(STORAGE_KEYS.theme) || state.theme;
     document.documentElement.setAttribute("data-theme", state.theme);
     applyChartTheme();
@@ -5989,6 +5996,11 @@
     if (data.positions && typeof data.positions === "object") {
       const mergedPos = Object.assign({}, getSavedPositions(), data.positions);
       savePositions(mergedPos);
+      // v1.6.2 (R2) : horodate les positions importées via #sync= et lève leurs éventuels tombstones locaux.
+      const csSync = window.PrismCloudSync || window.PRISMCloudSync;
+      if (csSync && typeof csSync.markPositionsImported === "function") {
+        try { csSync.markPositionsImported(Object.keys(data.positions)); } catch (_) {}
+      }
     }
     if (data.drawings && typeof data.drawings === "object") {
       const mergedDraw = Object.assign({}, getSavedDrawingsMap(), data.drawings);

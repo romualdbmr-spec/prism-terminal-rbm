@@ -192,3 +192,93 @@ test("R6 : indicateur d'entropie discret, sans bloquer une clé valide ≥ 24 ca
   assert.equal(env.api.estimateSyncKeyStrength("Xk9#mQ2$vL7pR4@wZ8nT1&bY6c").weak, false);
   assert.equal(env.api.setSyncKey("aaaaaaaaaaaaaaaaaaaaaaaa"), true);
 });
+
+// ---------------------------------------------------------------------------
+// v1.6.2 — correctifs finaux demandés par Victor (R3 ordre de synchro, R2 1er passage + imports)
+const iso = (deltaMs) => new Date(Date.now() + deltaMs).toISOString();
+
+test("R3 (syncNow) : un statut local en attente plus ancien (cloture, -1 h) n'écrase pas un statut distant plus récent (ouvert, -1 min)", async () => {
+  const env = makeEnv({
+    storage: { prism_v02_journal: JSON.stringify([{ id: "j1", cloudId: "c1", reason: "note", status: "cloture", statusUpdatedAt: iso(-3600e3), pendingStatusSync: true, ts: 1 }]) },
+    journal: [{ id: "c1", client_entry_id: "j1", status: "ouvert", updated_at: iso(-60e3), created_at: "2026-12-22T10:00:00Z", reason: "note", payload: {} }],
+  });
+  await env.api.syncNow();
+  assert.equal(env.cloud.journal[0].status, "ouvert", "le cloud doit rester ouvert");
+  assert.equal(env.journal()[0].status, "ouvert", "le local doit reprendre ouvert");
+  assert.equal(env.journal()[0].pendingStatusSync, undefined, "pendingStatusSync doit être effacé");
+  assert.equal(env.cloud.calls.includes("prism_upsert_journal_entry"), false, "aucun statut en attente ne doit être poussé");
+});
+
+test("R3 (syncNow) : un statut local en attente plus récent que le distant est bien poussé", async () => {
+  const env = makeEnv({
+    storage: { prism_v02_journal: JSON.stringify([{ id: "j1", cloudId: "c1", reason: "note", status: "cloture", statusUpdatedAt: iso(-60e3), pendingStatusSync: true, ts: 1 }]) },
+    journal: [{ id: "c1", client_entry_id: "j1", status: "ouvert", updated_at: iso(-3600e3), created_at: "2026-12-22T10:00:00Z", reason: "note", payload: {} }],
+  });
+  await env.api.syncNow();
+  assert.equal(env.cloud.journal[0].status, "cloture");
+  assert.equal(env.journal()[0].status, "cloture");
+  assert.equal(env.journal()[0].pendingStatusSync, undefined);
+});
+
+test("R2 : 1er passage post-upgrade — position héritée sans updatedAt absente d'un cloud peuplé n'est pas renvoyée (le cloud fait foi)", async () => {
+  const env = makeEnv({
+    storage: { prism_v03_positions: JSON.stringify({ "ENA-USDT-SWAP": P(1), "XRP-USDT-SWAP": P(2) }) },
+    positions: { "ENA-USDT-SWAP": remote("ENA-USDT-SWAP", 1, "2026-12-23T10:00:00Z") },
+  });
+  assert.equal(env.store.has("prism_v03_pos_synced_ids"), false);
+  await env.api.syncPositionsNow();
+  assert.equal(env.cloud.positions.has("XRP-USDT-SWAP"), false, "XRP supprimée ailleurs ne doit pas ressusciter");
+  assert.equal(env.local()["XRP-USDT-SWAP"], undefined);
+  assert.ok(env.local()["ENA-USDT-SWAP"]);
+  assert.deepEqual(JSON.parse(env.store.get("prism_v03_pos_synced_ids")), ["ENA-USDT-SWAP"]);
+});
+
+test("R2 : 1er passage post-upgrade — position locale horodatée absente du cloud est poussée ; cloud vide → positions héritées poussées", async () => {
+  const env = makeEnv({
+    storage: { prism_v03_positions: JSON.stringify({ "ENA-USDT-SWAP": P(1), "BTC-USDT-SWAP": P(50000, { updatedAt: "2026-12-23T15:00:00Z" }) }) },
+    positions: { "ENA-USDT-SWAP": remote("ENA-USDT-SWAP", 1, "2026-12-23T10:00:00Z") },
+  });
+  await env.api.syncPositionsNow();
+  assert.equal(env.cloud.positions.has("BTC-USDT-SWAP"), true);
+  assert.ok(env.local()["BTC-USDT-SWAP"]);
+
+  const env2 = makeEnv({ storage: { prism_v03_positions: JSON.stringify({ "SOL-USDT-SWAP": P(100) }) }, positions: {} });
+  await env2.api.syncPositionsNow();
+  assert.equal(env2.cloud.positions.has("SOL-USDT-SWAP"), true, "cloud vide : la position héritée est poussée normalement");
+});
+
+test("R2 : après le 1er passage (synced_ids initialisé à []), une nouvelle position locale sans updatedAt est poussée normalement", async () => {
+  const env = makeEnv({
+    storage: { prism_v03_positions: JSON.stringify({ "ENA-USDT-SWAP": P(1), "SOL-USDT-SWAP": P(100) }), prism_v03_pos_synced_ids: "[]" },
+    positions: { "ENA-USDT-SWAP": remote("ENA-USDT-SWAP", 1, "2026-12-23T10:00:00Z") },
+  });
+  await env.api.syncPositionsNow();
+  assert.equal(env.cloud.positions.has("SOL-USDT-SWAP"), true);
+});
+
+test("R2 : markPositionsImported horodate les positions importées et lève leurs tombstones", async () => {
+  const env = makeEnv({
+    storage: {
+      prism_v03_positions: JSON.stringify({ "ENA-USDT-SWAP": P(1), "SOL-USDT-SWAP": P(100, { updatedAt: "2026-12-20T10:00:00Z" }) }),
+      prism_v03_pos_deleted: JSON.stringify({ "SOL-USDT-SWAP": iso(-3600e3) }),
+      prism_v03_pos_synced_ids: JSON.stringify(["ENA-USDT-SWAP"]),
+    },
+    positions: { "ENA-USDT-SWAP": remote("ENA-USDT-SWAP", 1, "2026-12-23T10:00:00Z") },
+  });
+  assert.equal(env.api.markPositionsImported(["SOL-USDT-SWAP"]), 1);
+  assert.equal(env.tombs()["SOL-USDT-SWAP"], undefined);
+  assert.ok(Date.parse(env.local()["SOL-USDT-SWAP"].updatedAt) > Date.now() - 60e3);
+  await env.api.syncPositionsNow();
+  assert.equal(env.cloud.positions.has("SOL-USDT-SWAP"), true, "la position importée doit être synchronisée");
+  assert.ok(env.local()["SOL-USDT-SWAP"]);
+});
+
+test("R2 : l'import backup JSON et l'import #sync= appellent l'horodatage des positions importées", () => {
+  const app = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+  const backupStart = app.indexOf("function importBackupText(");
+  const backupBody = app.slice(backupStart, app.indexOf("\n  }\n", backupStart) + 4);
+  assert.match(backupBody, /markPositionsImported\(Object\.keys\(getSavedPositions\(\)\)\)/);
+  const syncStart = app.indexOf("function applySyncData(");
+  const syncBody = app.slice(syncStart, app.indexOf("function importSyncFromHash("));
+  assert.match(syncBody, /markPositionsImported\(Object\.keys\(data\.positions\)\)/);
+});

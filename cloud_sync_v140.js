@@ -423,6 +423,25 @@
   }
 
   // Appelé quand une position est (ré)enregistrée localement : horodate et lève une éventuelle suppression.
+  // v1.6.2 (R2) : après import (backup JSON, #sync=, #pos=), horodate chaque position importée
+  // et lève son éventuel tombstone local, pour qu'elle se synchronise comme une modification locale récente.
+  function markPositionsImported(instIds) {
+    const ids = Array.isArray(instIds) ? instIds : Object.keys(readLocalPositions());
+    let n = 0;
+    for (const id of ids) {
+      const inst = normInst(id);
+      if (!inst) continue;
+      clearPositionTombstone(inst);
+      const local = readLocalPositions();
+      if (local[inst] && typeof local[inst] === "object") {
+        local[inst] = Object.assign({}, local[inst], { updatedAt: new Date().toISOString() });
+        safeSet(STORAGE_POSITIONS_KEY, JSON.stringify(local));
+        n++;
+      }
+    }
+    return n;
+  }
+
   function markPositionSaved(instId) {
     const inst = normInst(instId);
     if (!inst) return false;
@@ -595,6 +614,13 @@
     const tombstones = readPosTombstones();
     const syncedIds = readSyncedPosIds();
     const cloudIds = new Set(remoteMap.keys());
+    // v1.6.2 (R2) : 1er passage après mise à jour depuis v1.6.0 (prism_v03_pos_synced_ids absent).
+    // Si le cloud contient déjà des positions, l'état cloud fait foi pour les positions locales héritées
+    // SANS updatedAt et absentes du cloud (probablement supprimées ailleurs) : elles ne sont pas renvoyées.
+    // Les positions locales horodatées, ou un cloud totalement vide, sont poussées normalement.
+    let firstPassAfterUpgrade = false;
+    try { firstPassAfterUpgrade = localStorage.getItem(STORAGE_POS_SYNCED_IDS) === null; } catch (_) {}
+    const cloudHadPositionsAtStart = remoteMap.size > 0;
     let pushed = 0;
     let added = 0;
     let removedLocal = 0;
@@ -646,6 +672,12 @@
         tombstones[inst] = { deletedAt: new Date().toISOString(), cloudDeleted: true };
         continue;
       }
+      if (firstPassAfterUpgrade && cloudHadPositionsAtStart && toMs(local[inst] && local[inst].updatedAt) === null) {
+        // Héritée de v1.6.0, sans horodatage, absente d'un cloud déjà peuplé : l'état cloud fait foi.
+        delete local[inst];
+        removedLocal++;
+        continue;
+      }
       try {
         const up = await pushPositionToCloud(inst, local[inst]);
         if (up.ok) {
@@ -694,10 +726,16 @@
   async function syncNow() {
     const key = getSyncKey();
     if (key.length < 24) return { ok: false, reason: "no_key" };
-    try {
-      await retryPendingJournalStatuses();
-    } catch (_) {}
+    // v1.6.2 (R3) : lire et fusionner le Journal distant AVANT de renvoyer les statuts en attente,
+    // pour qu'un statut local en attente plus ancien ne puisse jamais écraser un statut distant plus récent
+    // (pullFromCloud reprend le distant plus récent et efface pendingStatusSync).
+    // Si la lecture distante échoue, on ne pousse aucun statut en attente (retenté au prochain syncNow).
     const pullRes = await pullFromCloud(200);
+    if (pullRes && pullRes.ok) {
+      try {
+        await retryPendingJournalStatuses();
+      } catch (_) {}
+    }
     const local = readLocalJournal();
     let pushed = 0;
     for (const item of local) {
@@ -989,6 +1027,7 @@
     deletePosition,
     markPositionDeleted,
     markPositionSaved,
+    markPositionsImported,
     clearPositionTombstone,
     retryPendingJournalStatuses,
     estimateSyncKeyStrength,
