@@ -1638,7 +1638,19 @@
     if (document.getElementById("tab-analyses")?.classList.contains("active") && typeof refreshPositionsDiagnostics === "function") {
       refreshPositionsDiagnostics();
     }
+    try {
+      window.dispatchEvent(new CustomEvent("prism:positions-updated", { detail: { count: Object.keys(map || {}).length } }));
+    } catch (_) {}
   }
+
+  window.__prismRefreshPositions = function () {
+    if (typeof updateAnalysesPosBadge === "function") updateAnalysesPosBadge();
+    if (typeof loadPositionInputsForAsset === "function") loadPositionInputsForAsset();
+    if (typeof renderPositionOnChart === "function") renderPositionOnChart();
+    if (document.getElementById("tab-analyses")?.classList.contains("active") && typeof refreshPositionsDiagnostics === "function") {
+      refreshPositionsDiagnostics();
+    }
+  };
 
   function clearPositionLines() {
     for (const pl of positionPriceLines) {
@@ -3204,30 +3216,53 @@
     const list = getJournal();
     document.getElementById("journalCountBadge").textContent = String(list.length);
     const box = document.getElementById("journalList");
-    if (!list.length) {
+    const filterMode = window.__prismJournalStatusFilter || "all";
+    const visibleList = (window.PrismV160Core && typeof window.PrismV160Core.filterJournalEntries === "function")
+      ? window.PrismV160Core.filterJournalEntries(list, filterMode).items
+      : list;
+    try {
+      window.dispatchEvent(new CustomEvent("prism:journal-updated", { detail: { total: list.length } }));
+    } catch (_) {}
+    if (!visibleList.length) {
       box.textContent = "";
       const emptyP = document.createElement("p");
       emptyP.className = "empty-msg";
-      emptyP.textContent = "Aucune entrée enregistrée pour le moment.";
+      emptyP.textContent = list.length ? "Aucune entrée dans ce filtre." : "Aucune entrée enregistrée pour le moment.";
       box.appendChild(emptyP);
       return;
     }
     box.textContent = "";
-    for (const item of list) {
+    for (const item of visibleList) {
+      const statusNorm = (item && String(item.status || "ouvert").toLowerCase() === "cloture") ? "cloture" : "ouvert";
       const div = document.createElement("div");
-      div.className = "journal-entry";
+      div.className = "journal-entry" + (statusNorm === "cloture" ? " is-cloture" : "");
       const J = (v) => (v === undefined || v === null ? "" : String(v));
       const head = document.createElement("div");
       head.className = "journal-entry-head";
       const headSpan = document.createElement("span");
       headSpan.textContent = J(item.action) + " · " + J(item.side) + " · " + J(item.instId).split("-")[0] + " (" + J(item.tf) + ")";
+      const stBadge = document.createElement("span");
+      stBadge.className = "v160-journal-status-badge " + (statusNorm === "cloture" ? "v160-journal-status-cloture" : "v160-journal-status-ouvert");
+      stBadge.textContent = statusNorm === "cloture" ? "Clôturé" : "Ouvert";
+      headSpan.appendChild(stBadge);
+      const actionsWrap = document.createElement("div");
+      actionsWrap.className = "v160-journal-head-actions";
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = "btn-mini";
+      toggleBtn.title = statusNorm === "cloture" ? "Repasser en Ouvert" : "Marquer Clôturé";
+      toggleBtn.textContent = statusNorm === "cloture" ? "Rouvrir" : "Clôturer";
+      toggleBtn.dataset.toggleStatusJ = String(item.id || "");
+      toggleBtn.dataset.nextStatus = statusNorm === "cloture" ? "ouvert" : "cloture";
       const delBtn = document.createElement("button");
       delBtn.className = "btn-mini danger";
       delBtn.title = "Supprimer";
       delBtn.textContent = "×";
       delBtn.dataset.delJ = String(item.id || "");
+      actionsWrap.appendChild(toggleBtn);
+      actionsWrap.appendChild(delBtn);
       head.appendChild(headSpan);
-      head.appendChild(delBtn);
+      head.appendChild(actionsWrap);
       const meta = document.createElement("div");
       meta.className = "journal-entry-meta";
       meta.textContent = J(item.dateParis) + " · Px " + J(item.price) + " · RSI " + J(item.rsi) + " · " + J(item.mtf) + " · FR " + J(item.funding) + " · Risque " + J(item.riskEur) + " · R/R " + J(item.rr);
@@ -3255,6 +3290,21 @@
       }
       box.appendChild(div);
     }
+    box.querySelectorAll("[data-toggle-status-j]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const entryId = String(btn.dataset.toggleStatusJ || "");
+        const nextSt = btn.dataset.nextStatus === "cloture" ? "cloture" : "ouvert";
+        if (window.PrismCloudSync && typeof window.PrismCloudSync.updateJournalStatus === "function") {
+          window.PrismCloudSync.updateJournalStatus(entryId, nextSt).catch(() => {});
+        } else {
+          const current = getJournal();
+          for (const e of current) {
+            if (String(e.id) === entryId) { e.status = nextSt; break; }
+          }
+          saveJournal(current);
+        }
+      });
+    });
     box.querySelectorAll("[data-del-j]").forEach(btn => {
       btn.addEventListener("click", () => {
         const current = getJournal();
@@ -3587,12 +3637,19 @@
       };
       savePositions(map);
       renderPositionOnChart();
+      if (window.PrismCloudSync && typeof window.PrismCloudSync.pushPositionToCloud === "function" && window.PrismCloudSync.getSyncKey().length >= 24) {
+        window.PrismCloudSync.pushPositionToCloud(state.instId, map[state.instId]).catch(() => {});
+      }
     });
     document.getElementById("posClearBtn").addEventListener("click", () => {
       const map = getSavedPositions();
-      delete map[state.instId];
+      const removedInst = state.instId;
+      delete map[removedInst];
       savePositions(map);
       loadPositionInputsForAsset();
+      if (window.PrismCloudSync && typeof window.PrismCloudSync.deletePositionFromCloud === "function" && window.PrismCloudSync.getSyncKey().length >= 24) {
+        window.PrismCloudSync.deletePositionFromCloud(removedInst).catch(() => {});
+      }
     });
 
     // Manual Drawing toolbar controls

@@ -948,7 +948,7 @@
     root.innerHTML =
       '<div class="v150-shell">' +
       '<div class="v150-header">' +
-      '<div class="v150-title-wrap"><h2>Observatoire &amp; Labo PRISM v1.5</h2><p>Observation factuelle, traçabilité complète et simulateurs pédagogiques · Zéro signal</p></div>' +
+      '<div class="v150-title-wrap"><h2>Observatoire &amp; Labo PRISM · v1.6.0</h2><p>Observation factuelle, traçabilité complète et simulateurs pédagogiques · Zéro signal</p></div>' +
       '<button type="button" class="v150-btn v150-guide-toggle" id="v150GuideToggle" aria-expanded="' + (uiState.guideOpen ? "true" : "false") + '"><span class="v150-guide-badge" aria-hidden="true">?</span> Guide rapide (4 étapes)</button>' +
       "</div>" +
       navHtml +

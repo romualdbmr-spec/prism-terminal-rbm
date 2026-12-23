@@ -1,0 +1,411 @@
+/* PRISM Terminal v1.6.0 — Bandeau Risque, Stress-Test, Mètre ATR, Robustesse & Statut Journal */
+.v160-panel {
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.94), rgba(11, 17, 26, 0.96));
+}
+
+.v160-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.v160-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+
+@media (min-width: 720px) {
+  .v160-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.v160-kpi {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 10px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.v160-kpi-label {
+  font-size: 11px;
+  color: #94A3B8;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.v160-kpi-val {
+  font-size: 15px;
+  font-weight: 700;
+  color: #F1F5F9;
+  font-variant-numeric: tabular-nums;
+}
+
+.v160-kpi-sub {
+  font-size: 11px;
+  color: #94A3B8;
+}
+
+.v160-kpi.is-danger {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(127, 29, 29, 0.22);
+}
+
+.v160-kpi.is-danger .v160-kpi-val {
+  color: #FCA5A5;
+}
+
+.v160-kpi.is-warn {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(120, 53, 15, 0.2);
+}
+
+.v160-kpi.is-ok {
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+.v160-cap-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: #CBD5E1;
+}
+
+.v160-cap-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.v160-cap-input {
+  width: 78px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: #0B111A;
+  color: #F8FAFC;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.v160-pos-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.v160-pos-row {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.v160-pos-row.sev-danger {
+  border-color: rgba(248, 113, 113, 0.65);
+  box-shadow: inset 3px 0 0 #EF4444;
+}
+
+.v160-pos-row.sev-warn {
+  border-color: rgba(251, 191, 36, 0.5);
+  box-shadow: inset 3px 0 0 #F59E0B;
+}
+
+.v160-pos-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.v160-pos-title {
+  font-weight: 700;
+  font-size: 13px;
+  color: #F8FAFC;
+}
+
+.v160-pos-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  font-size: 12px;
+  color: #CBD5E1;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 720px) {
+  .v160-pos-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.v160-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.v160-badge-danger {
+  background: rgba(239, 68, 68, 0.22);
+  color: #FCA5A5;
+  border: 1px solid rgba(248, 113, 113, 0.55);
+}
+
+.v160-badge-warn {
+  background: rgba(245, 158, 11, 0.2);
+  color: #FCD34D;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+
+.v160-badge-ok {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6EE7B7;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+}
+
+.v160-badge-neutral {
+  background: rgba(148, 163, 184, 0.16);
+  color: #CBD5E1;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+.v160-section-box {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.v160-section-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #E2E8F0;
+  margin: 0 0 8px 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.v160-shock-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.v160-shock-btn {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.85);
+  color: #E2E8F0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.v160-shock-btn.active {
+  border-color: #38BDF8;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7DD3FC;
+}
+
+.v160-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: #CBD5E1;
+}
+
+.v160-slider-row input[type="range"] {
+  flex: 1;
+  accent-color: #38BDF8;
+}
+
+.v160-shock-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+.v160-shock-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.v160-shock-item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.5);
+  color: #CBD5E1;
+  font-variant-numeric: tabular-nums;
+}
+
+.v160-score-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.v160-score-num {
+  font-size: 24px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #F8FAFC;
+}
+
+.v160-score-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.v160-score-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.v160-criteria-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+
+@media (min-width: 720px) {
+  .v160-criteria-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.v160-criterion {
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.v160-criterion-head {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 600;
+  color: #E2E8F0;
+  margin-bottom: 3px;
+}
+
+.v160-criterion-detail {
+  color: #94A3B8;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.v160-footer-note {
+  margin-top: 10px;
+  font-size: 11px;
+  color: #94A3B8;
+  text-align: center;
+}
+
+/* Journal v1.6 : barre de filtre + badges statut Ouvert / Clôturé */
+.v160-journal-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.v160-journal-filter-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.75);
+  color: #CBD5E1;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.v160-journal-filter-btn.active {
+  border-color: #38BDF8;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7DD3FC;
+  font-weight: 600;
+}
+
+.v160-journal-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.v160-journal-status-ouvert {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6EE7B7;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+}
+
+.v160-journal-status-cloture {
+  background: rgba(148, 163, 184, 0.18);
+  color: #94A3B8;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.v160-journal-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.journal-entry.is-cloture {
+  opacity: 0.72;
+}

@@ -19,6 +19,7 @@
   const LEGACY_JOURNAL_KEY = "prism_journal_v02";
   const STORAGE_SYNC_KEY = "prism_cloud_sync_key_v1";
   const STORAGE_LAST_SYNC = "prism_cloud_last_sync_v1";
+  const STORAGE_POSITIONS_KEY = "prism_v03_positions";
 
   function safeGet(key, fallback) {
     try {
@@ -153,6 +154,7 @@
       tp_price: row.tp_price,
       liq_price: row.liq_price,
       risk_usdc: row.risk_usdc,
+      status: (row.status === "cloture" || p.status === "cloture") ? "cloture" : "ouvert",
     };
   }
 
@@ -192,7 +194,9 @@
         riskEur: entry.riskEur || "—",
         rr: entry.rr || "—",
         price: entry.price || "—",
+        status: entry.status === "cloture" ? "cloture" : "ouvert",
       },
+      p_status: entry.status === "cloture" ? "cloture" : "ouvert",
     };
   }
 
@@ -218,6 +222,9 @@
         if (!existing.cloudId && mapped.cloudId) {
           existing.cloudId = mapped.cloudId;
         }
+        if (mapped.status === "cloture" || mapped.status === "ouvert") {
+          if (!existing.status) existing.status = mapped.status;
+        }
       }
     }
     const merged = Array.from(byId.values()).sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
@@ -241,6 +248,158 @@
     return { ok: true, deleted: Boolean(deleted) };
   }
 
+
+  async function updateJournalStatus(entryId, nextStatus) {
+    const cleanStatus = nextStatus === "cloture" ? "cloture" : "ouvert";
+    const local = readLocalJournal();
+    let target = null;
+    for (const item of local) {
+      if (String(item.id) === String(entryId)) {
+        item.status = cleanStatus;
+        target = item;
+        break;
+      }
+    }
+    if (!target) return { ok: false, reason: "not_found" };
+    writeLocalJournal(local);
+    const key = getSyncKey();
+    if (key.length >= 24) {
+      try {
+        const up = await pushEntryToCloud(target);
+        if (up.ok && up.row && up.row.id && !target.cloudId) {
+          target.cloudId = up.row.id;
+          writeLocalJournal(local);
+        }
+        return { ok: true, cloud: true, status: cleanStatus };
+      } catch (e) {
+        return { ok: true, cloud: false, status: cleanStatus, error: e && e.message ? e.message : String(e) };
+      }
+    }
+    return { ok: true, cloud: false, status: cleanStatus };
+  }
+
+  function readLocalPositions() {
+    try {
+      const parsed = JSON.parse(safeGet(STORAGE_POSITIONS_KEY, "{}") || "{}");
+      return (parsed && typeof parsed === "object" && !Array.isArray(parsed)) ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function writeLocalPositions(map) {
+    const clean = (map && typeof map === "object" && !Array.isArray(map)) ? map : {};
+    safeSet(STORAGE_POSITIONS_KEY, JSON.stringify(clean));
+    if (typeof window.__prismRefreshPositions === "function") {
+      try { window.__prismRefreshPositions(); } catch (_) {}
+    }
+    try {
+      window.dispatchEvent(new CustomEvent("prism:positions-updated", { detail: { count: Object.keys(clean).length } }));
+    } catch (_) {}
+  }
+
+  function remotePositionRowToLocal(row) {
+    const entry = parseNumeric(row.entry);
+    if (entry === null || entry <= 0) return null;
+    const lev = parseNumeric(row.leverage);
+    return {
+      side: String(row.side || "LONG").toUpperCase() === "SHORT" ? "SHORT" : "LONG",
+      entry,
+      stop: parseNumeric(row.stop),
+      tp: parseNumeric(row.tp),
+      margin: parseNumeric(row.margin),
+      leverage: lev && lev > 0 ? lev : 1,
+      liq: parseNumeric(row.liq),
+      tf: row.tf ? String(row.tf) : "15m",
+    };
+  }
+
+  async function pullPositionsFromCloud() {
+    const key = getSyncKey();
+    if (key.length < 24) {
+      const local = readLocalPositions();
+      return { ok: false, reason: "no_key", added: 0, total: Object.keys(local).length };
+    }
+    const rows = await callRpc("prism_list_positions", { p_sync_key: key });
+    const local = readLocalPositions();
+    let added = 0;
+    let updated = 0;
+    for (const row of (Array.isArray(rows) ? rows : [])) {
+      const inst = String(row.inst_id || "").trim().toUpperCase();
+      if (!inst) continue;
+      const mapped = remotePositionRowToLocal(row);
+      if (!mapped) continue;
+      if (!local[inst]) {
+        local[inst] = mapped;
+        added++;
+      } else {
+        local[inst] = Object.assign({}, local[inst], mapped);
+        updated++;
+      }
+    }
+    writeLocalPositions(local);
+    return { ok: true, added, updated, remoteCount: Array.isArray(rows) ? rows.length : 0, total: Object.keys(local).length };
+  }
+
+  async function pushPositionToCloud(instId, pos) {
+    const key = getSyncKey();
+    if (key.length < 24) return { ok: false, reason: "no_key" };
+    const inst = String(instId || "").trim().toUpperCase();
+    const entry = parseNumeric(pos && pos.entry);
+    if (!inst || entry === null || entry <= 0) return { ok: false, reason: "invalid_position" };
+    const res = await callRpc("prism_upsert_position", {
+      p_sync_key: key,
+      p_inst_id: inst,
+      p_side: String(pos.side || "LONG").toUpperCase() === "SHORT" ? "SHORT" : "LONG",
+      p_entry: entry,
+      p_stop: parseNumeric(pos.stop),
+      p_tp: parseNumeric(pos.tp),
+      p_margin: parseNumeric(pos.margin),
+      p_leverage: parseNumeric(pos.leverage) || 1,
+      p_liq: parseNumeric(pos.liq),
+      p_tf: pos.tf ? String(pos.tf) : "15m",
+      p_payload: { source: "prism_terminal_v16" },
+    });
+    return { ok: true, row: Array.isArray(res) ? res[0] : res };
+  }
+
+  async function deletePositionFromCloud(instId) {
+    const key = getSyncKey();
+    if (key.length < 24 || !instId) return { ok: false, reason: "no_key_or_id" };
+    const deleted = await callRpc("prism_delete_position", {
+      p_sync_key: key,
+      p_inst_id: String(instId).trim().toUpperCase(),
+    });
+    return { ok: true, deleted: Boolean(deleted) };
+  }
+
+  async function syncPositionsNow() {
+    const key = getSyncKey();
+    if (key.length < 24) return { ok: false, reason: "no_key" };
+    const remoteRows = await callRpc("prism_list_positions", { p_sync_key: key });
+    const remoteMap = new Map();
+    for (const row of (Array.isArray(remoteRows) ? remoteRows : [])) {
+      const inst = String(row.inst_id || "").trim().toUpperCase();
+      const mapped = remotePositionRowToLocal(row);
+      if (inst && mapped) remoteMap.set(inst, mapped);
+    }
+    const local = readLocalPositions();
+    let pushed = 0;
+    for (const inst of Object.keys(local)) {
+      if (!remoteMap.has(inst)) {
+        const up = await pushPositionToCloud(inst, local[inst]);
+        if (up.ok) pushed++;
+      }
+    }
+    let added = 0;
+    for (const [inst, mapped] of remoteMap.entries()) {
+      if (!local[inst]) added++;
+      local[inst] = Object.assign({}, local[inst] || {}, mapped);
+    }
+    writeLocalPositions(local);
+    return { ok: true, added, pushed, total: Object.keys(local).length };
+  }
+
   async function syncNow() {
     const key = getSyncKey();
     if (key.length < 24) return { ok: false, reason: "no_key" };
@@ -257,8 +416,14 @@
       }
     }
     if (pushed > 0) writeLocalJournal(local);
+    let posRes = { ok: false, added: 0, pushed: 0, total: Object.keys(readLocalPositions()).length };
+    try {
+      posRes = await syncPositionsNow();
+    } catch (e) {
+      console.warn("[PRISM CloudSync] Synchro positions ignorée:", e && e.message);
+    }
     safeSet(STORAGE_LAST_SYNC, new Date().toISOString());
-    return { ok: true, added: pullRes.added, pushed, total: local.length };
+    return { ok: true, added: pullRes.added, pushed, total: local.length, positionsAdded: posRes.added || 0, positionsPushed: posRes.pushed || 0, positionsTotal: posRes.total || 0 };
   }
 
   // Fallback lien 1 clic : #add-journal=<base64url(JSON)>
@@ -446,7 +611,7 @@
     card.className = "card prism-cloud-card";
     card.innerHTML = [
       '<div class="card-head"><h3>Synchro Cloud privée (Supabase)</h3><span id="prismCloudStatusBadge" class="badge">Sur cet appareil</span></div>',
-      '<p class="card-note">Synchronise automatiquement ton journal entre iPhone, iPad et ordinateur. Ta clé reste stockée uniquement sur cet appareil (jamais dans le code).</p>',
+      '<p class="card-note">Synchronise automatiquement ton journal et tes positions ouvertes entre iPhone, iPad et ordinateur. Ta clé reste stockée uniquement sur cet appareil (jamais dans le code).</p>',
       '<div class="prism-cloud-controls">',
       '  <input type="password" id="prismCloudKeyInput" class="prism-cloud-input" placeholder="Clé privée de synchro (24+ car.)" autocomplete="off" aria-label="Clé privée de synchronisation">',
       '  <div class="prism-cloud-actions">',
@@ -487,7 +652,7 @@
         input.value = "";
         updateStatus("Clé enregistrée. Synchronisation en cours...", true, "pending");
         const r = await syncNow();
-        updateStatus("Synchro OK (" + r.total + " entrées, +" + r.added + " importées, +" + r.pushed + " envoyées).", true, "synced");
+        updateStatus("Synchro OK (" + r.total + " entrées journal, " + (r.positionsTotal || 0) + " positions).", true, "synced");
       } catch (e) {
         updateStatus("Erreur : " + (e.message || e), false, "error");
       }
@@ -500,7 +665,7 @@
         if (!r.ok) {
           updateStatus("Saisis d'abord ta clé privée de synchro.", false, "local");
         } else {
-          updateStatus("Synchro OK (" + r.total + " entrées, +" + r.added + " importées, +" + r.pushed + " envoyées).", true, "synced");
+          updateStatus("Synchro OK (" + r.total + " entrées journal, " + (r.positionsTotal || 0) + " positions).", true, "synced");
         }
       } catch (e) {
         updateStatus("Erreur synchro : " + (e.message || e), getSyncKey().length >= 24, "error");
@@ -521,6 +686,11 @@
     pushEntryToCloud,
     deleteFromCloud,
     syncNow,
+    updateJournalStatus,
+    pullPositionsFromCloud,
+    pushPositionToCloud,
+    deletePositionFromCloud,
+    syncPositionsNow,
     importFromHash,
     getSyncState: () => ({ ...currentSyncState }),
     refreshSyncBadges: () => {
@@ -554,7 +724,7 @@
             badge.textContent = "Active";
             badge.className = "badge prism-cloud-badge-ok";
           }
-          const okTxt = "Synchro auto OK (" + r.total + " entrées, +" + r.added + " importées).";
+          const okTxt = "Synchro auto OK (" + r.total + " entrées journal, " + (r.positionsTotal || 0) + " positions).";
           if (msg) msg.textContent = okTxt;
           broadcastSyncState("synced", okTxt);
         }
