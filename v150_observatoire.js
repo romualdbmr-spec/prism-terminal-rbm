@@ -949,17 +949,58 @@
       '<div class="v150-shell">' +
       '<div class="v150-header">' +
       '<div class="v150-title-wrap"><h2>Observatoire &amp; Labo PRISM v1.5</h2><p>Observation factuelle, traçabilité complète et simulateurs pédagogiques · Zéro signal</p></div>' +
+      '<button type="button" class="v150-btn v150-guide-toggle" id="v150GuideToggle" aria-expanded="' + (uiState.guideOpen ? "true" : "false") + '"><span class="v150-guide-badge" aria-hidden="true">?</span> Guide rapide (4 étapes)</button>' +
       "</div>" +
       navHtml +
+      renderGuide() +
       panelHtml +
       renderLegalFooter() +
       "</div>";
 
     bindModuleEvents(root);
+    bindGuide(root);
 
     if (uiState.activeModule === "png") {
       drawObservedStateCanvas(document.getElementById("v150ExportCanvas"));
     }
+  }
+
+  // Guide rapide (4 étapes) — parcours pédagogique, zéro signal
+  const GUIDE_STEPS = [
+    { mod: "vol", title: "Régime de volatilité", body: "La paire suit automatiquement la crypto affichée sur le graphique principal. Tu peux aussi taper n’importe quelle paire OKX en champ libre (ex. ENA, HYPE). Lecture en 10 secondes : l’ATR% donne l’amplitude moyenne récente, l’Horloge N_eq indique si la volatilité est concentrée sur quelques heures ou répartie, et l’Amplitude depuis 00h UTC situe la séance du jour." },
+    { mod: "beta", title: "Corrélation & Bêta", body: "Mesure si un actif suit le Bitcoin ou évolue à part. Regarde toujours le nombre de points (N) et le R² avant d’interpréter : les fenêtres glissantes se chevauchent et ne sont pas indépendantes, un bêta seul ne suffit pas." },
+    { mod: "lab", title: "Simulateur fictif (Cadre PRISM)", body: "Teste à froid une taille, un stop et un levier en mode FICTIF, avec frais réalistes (0,06 %/côté) et glissement aller-retour (entrée + sortie). Le cadre PRISM fixe le levier à ≤ 1× : c’est un entraînement pédagogique, sans aucun signal." },
+    { mod: "png", title: "Export PNG horodaté", body: "Exporte une carte propre avec la source publique OKX, l’heure Paris/UTC et les mentions légales intégrées, pour tes notes ou ton journal." }
+  ];
+  function renderGuide() {
+    if (!uiState.guideOpen) return "";
+    const i = Math.max(0, Math.min(3, uiState.guideStep || 0));
+    const st = GUIDE_STEPS[i];
+    const dots = GUIDE_STEPS.map((g, k) => '<button type="button" class="v150-guide-step' + (k === i ? " is-active" : "") + '" data-v150-guide-step="' + k + '" aria-current="' + (k === i ? "step" : "false") + '">' + (k + 1) + ". " + esc(g.title) + "</button>").join("");
+    return '<section class="v150-guide" aria-label="Guide rapide">' +
+      '<div class="v150-guide-steps">' + dots + "</div>" +
+      '<p class="v150-guide-count">Étape ' + (i + 1) + " / 4</p>" +
+      '<h3>' + esc(st.title) + "</h3><p>" + esc(st.body) + "</p>" +
+      '<div class="v150-guide-actions">' +
+      '<button type="button" class="v150-btn" id="v150GuidePrev"' + (i === 0 ? " disabled" : "") + '>← Précédent</button>' +
+      '<button type="button" class="v150-btn" id="v150GuideNext"' + (i === 3 ? " disabled" : "") + '>Suivant →</button>' +
+      '<button type="button" class="v150-btn" id="v150GuideClose">Fermer le guide</button>' +
+      "</div></section>";
+  }
+  function guideGo(step) {
+    uiState.guideStep = Math.max(0, Math.min(3, step));
+    uiState.activeModule = GUIDE_STEPS[uiState.guideStep].mod;
+    renderActiveModule();
+    if (uiState.activeModule === "vol" && !liveState.volResult && !liveState.loadingVol) loadVolatilityModule();
+    else if (uiState.activeModule === "beta" && !liveState.betaResult && !liveState.loadingBeta) loadBetaModule();
+  }
+  function bindGuide(root) {
+    const t = root.querySelector("#v150GuideToggle");
+    if (t) t.addEventListener("click", () => { uiState.guideOpen = !uiState.guideOpen; if (uiState.guideOpen) guideGo(uiState.guideStep || 0); else renderActiveModule(); });
+    const pv = root.querySelector("#v150GuidePrev"); if (pv) pv.addEventListener("click", () => guideGo((uiState.guideStep || 0) - 1));
+    const nx = root.querySelector("#v150GuideNext"); if (nx) nx.addEventListener("click", () => guideGo((uiState.guideStep || 0) + 1));
+    const cl = root.querySelector("#v150GuideClose"); if (cl) cl.addEventListener("click", () => { uiState.guideOpen = false; renderActiveModule(); });
+    root.querySelectorAll("[data-v150-guide-step]").forEach(b => b.addEventListener("click", () => guideGo(Number(b.dataset.v150GuideStep))));
   }
 
   function bindFreeInput(root, id, onValid) {
