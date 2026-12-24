@@ -66,6 +66,8 @@
     isFallback: false,
     loadingMarket: false,
     lastFetchParis: "—",
+    lastSuccessAt: null, // O2 v2.0 : horodatage de la dernière réception REST réussie
+    fluxOffline: false, // O2 v2.0 : coupure réseau / flux WS hors ligne
     openHelps: {},
     candlesByInstAndTf: {},
     fallbackSnapshot: null,
@@ -340,6 +342,7 @@
     if (okCount >= 4) {
       state.candlesByInstAndTf = nextMap;
       state.isFallback = false;
+      state.lastSuccessAt = Date.now();
       state.fallbackSnapshot = null;
     } else {
       state.isFallback = true;
@@ -422,11 +425,38 @@
     return '<div class="v170-help-box"><strong>Ce que ça ne dit PAS :</strong> ' + esc(info.not) + '</div>';
   }
 
+  /** O2 v2.0 : la pastille historique suit l'état hors ligne du navigateur / du flux WS. */
+  function isFluxOffline() {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+    if (state.fluxOffline) return true;
+    try {
+      if (window.PrismV200Ws && typeof window.PrismV200Ws.getSharedManager === "function") {
+        return window.PrismV200Ws.getSharedManager().getState().status === "offline";
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function parisHm(ms) {
+    try {
+      return new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" }).format(new Date(ms));
+    } catch (_) { return ""; }
+  }
+
+  function offlineSourceText() {
+    if (state.lastSuccessAt) return "Hors ligne · Données non actualisées depuis " + parisHm(state.lastSuccessAt) + " (Paris)";
+    if (state.isFallback && state.lastFetchParis !== "—") return "Hors ligne · État dégradé (repli local)";
+    return "Hors ligne · Données publiques OKX indisponibles";
+  }
+
   function renderHeader() {
     const el = document.getElementById("v170Header");
     if (!el) return;
-    const srcCls = state.isFallback ? "is-degraded" : "is-live";
-    const srcTxt = state.loadingMarket
+    const fluxOff = isFluxOffline();
+    const srcCls = (state.isFallback || fluxOff) ? "is-degraded" : "is-live";
+    const srcTxt = fluxOff
+      ? offlineSourceText()
+      : state.loadingMarket
       ? "Actualisation OKX…"
       : (state.isFallback ? "État dégradé (repli local) · " + state.lastFetchParis : "Données live OKX · " + state.lastFetchParis);
 
@@ -434,7 +464,7 @@
       '<div class="v170-brand">',
       '  <img src="logo-prism.svg" alt="PRISM">',
       '  <div>',
-      '    <div class="v170-brand-title">PRISM Terminal <span class="v170-ver-pill">v1.9</span></div>',
+      '    <div class="v170-brand-title">PRISM Terminal <span class="v170-ver-pill">v2.0</span></div>',
       '    <div class="v170-brand-sub">Comprendre avant d\'agir · 0 VIP • 0 lien affilié • 0 signal</div>',
       '  </div>',
       '</div>',
@@ -578,7 +608,9 @@
     }).join("");
 
     const chgCls = m && m.change24hPct !== null ? (m.change24hPct >= 0 ? "ok" : "danger") : "neutral";
-    const dataBadge = state.isFallback
+    const dataBadge = isFluxOffline()
+      ? '<span class="v170-badge warn">Hors ligne</span>'
+      : state.isFallback
       ? '<span class="v170-badge warn">Repli local (hors-ligne)</span>'
       : '<span class="v170-badge ok">Données live OKX</span>';
 
@@ -1353,5 +1385,16 @@
     migrateLegacyDemo();
     mountShell();
     refreshMarketData();
+    // O2 v2.0 : synchroniser la pastille d'en-tête avec la coupure réseau / le statut du flux WS.
+    const syncFlux = (offline) => { state.fluxOffline = offline === true; renderHeader(); renderOverviewPane(); };
+    window.addEventListener("offline", () => syncFlux(true));
+    window.addEventListener("online", () => { syncFlux(false); refreshMarketData(); });
+    if (window.PrismV200Ws && typeof window.PrismV200Ws.getSharedManager === "function") {
+      window.PrismV200Ws.getSharedManager().onStatus((st) => {
+        state.fluxOffline = !!(st && st.status === "offline");
+        renderHeader();
+        renderOverviewPane();
+      });
+    }
   });
 })();

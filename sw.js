@@ -107,7 +107,7 @@
           }
           return resp;
         })
-        .catch(() => caches.match(req))
+        .catch(() => caches.match(req, { ignoreSearch: true }))
     );
   });
 })(typeof self !== "undefined" ? self : this);

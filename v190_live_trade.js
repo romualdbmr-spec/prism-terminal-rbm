@@ -1032,9 +1032,15 @@
           if (st.status === "offline") rerenderBody();
         });
       }
+      // O3 v2.0 : en mode flux direct (wsLive), les prix suivent WS tickers, mais les bougies OHLC
+      // (supports / résistances) sont quand même rechargées toutes les 60 s pour suivre chaque clôture 15m/1H.
+      const OHLC_REFRESH_WS_LIVE_MS = 60000;
+      let lastOhlcRefreshAt = Date.now();
       setInterval(() => {
+        if (document.hidden) return;
         const wsLive = typeof window !== "undefined" && window.PrismV200Ws && window.PrismV200Ws.getSharedManager().getState().status === "live";
-        if (!document.hidden && !wsLive) refreshData(true);
+        if (!wsLive) { lastOhlcRefreshAt = Date.now(); refreshData(true); return; }
+        if (Date.now() - lastOhlcRefreshAt >= OHLC_REFRESH_WS_LIVE_MS) { lastOhlcRefreshAt = Date.now(); refreshData(true); }
       }, 30000);
     }
     /** v1.9 accueil : sélection d'actif depuis la watchlist (position du Journal si ouverte, sinon simulation pédagogique). */

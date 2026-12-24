@@ -328,3 +328,111 @@ test("Conformité Victor v2.0 : 0 github.io, 0 signal, 0 nom d'agent interne, 0 
     assert.equal(/google-analytics|gtag|mixpanel|segment\.io|sentry\.io/i.test(src), false, "Tracking trouvé dans " + f);
   }
 });
+
+// ============================================================================
+// 7. Correctifs audit v2.0 v01 : R1, R2, O1, O2, O3, O4
+// ============================================================================
+const CLIENT_FILES = fs.readdirSync(ROOT)
+  .filter((f) => /\.(html|js|css|webmanifest|json)$/.test(f))
+  .concat(fs.readdirSync(path.join(ROOT, "vendor")).map((f) => "vendor/" + f))
+  .concat(fs.existsSync(path.join(ROOT, "data")) ? fs.readdirSync(path.join(ROOT, "data")).map((f) => "data/" + f) : []);
+
+test("R1 audit v2.0 : 0 nom d'agent interne dans les fichiers client (HTML/JS/CSS/JSON)", () => {
+  const names = /\b(Victor|Aur[eè]le|Paul|Camille|Clara|In[eè]s|Marc|Hugo|Mathilde|Astra|Lucas le)\b/i;
+  const hits = [];
+  for (const f of CLIENT_FILES) {
+    const lines = rd(f).split("\n");
+    lines.forEach((l, i) => { if (names.test(l)) hits.push(f + ":" + (i + 1)); });
+  }
+  assert.deepEqual(hits, []);
+  assert.match(rd("v200_worker.js"), /\(règle O3\)/);
+});
+
+test("R2 audit v2.0 : cache-busting ?v=2.0.0 sur tous les scripts/CSS v2.0 et repli cache SW ignoreSearch", () => {
+  const html = rd("index.html");
+  for (const f of [
+    "vendor/lightweight-charts.standalone.production.js", "app.js", "v120.js", "v170_ui.js",
+    "v190_live_trade.js", "v190_home.js", "v200_ws.js", "v200_worker.js",
+  ]) {
+    const esc = f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    assert.match(html, new RegExp('<script src="' + esc + '\\?v=2\\.0\\.0"></script>'), f + " sans ?v=2.0.0");
+  }
+  assert.match(html, /<link rel="stylesheet" href="v200_modern\.css\?v=2\.0\.0">/);
+  // Aucun script local ne doit être chargé sans version
+  const scripts = [...html.matchAll(/<script src="([^"?]+)(\?[^"]*)?"><\/script>/g)].filter((m) => !/^https?:/.test(m[1]));
+  assert.ok(scripts.length >= 20);
+  assert.deepEqual(scripts.filter((m) => !m[2]).map((m) => m[1]), []);
+  const sw = rd("sw.js");
+  assert.match(sw, /caches\.match\(req, \{ ignoreSearch: true \}\)/);
+  assert.equal(/caches\.match\(req\)/.test(sw), false);
+});
+
+test("O1 audit v2.0 : badge d'en-tête v2.0", () => {
+  assert.match(rd("v170_ui.js"), /v170-ver-pill">v2\.0<\/span>/);
+  assert.equal(/v170-ver-pill">v1\.9</.test(rd("v170_ui.js")), false);
+});
+
+test("O2 audit v2.0 : pastille d'en-tête v1.7 synchronisée avec l'état hors ligne", () => {
+  const s = rd("v170_ui.js");
+  assert.match(s, /function isFluxOffline\(\)/);
+  assert.match(s, /window\.addEventListener\("offline"/);
+  assert.match(s, /getState\(\)\.status === "offline"/);
+  assert.match(s, /Hors ligne · Données non actualisées depuis /);
+  assert.match(s, /const srcCls = \(state\.isFallback \|\| fluxOff\) \? "is-degraded" : "is-live"/);
+});
+
+test("O3 audit v2.0 : bougies OHLC S/R rafraîchies toutes les 60 s même en mode wsLive", () => {
+  const s = rd("v190_live_trade.js");
+  assert.match(s, /const OHLC_REFRESH_WS_LIVE_MS = 60000;/);
+  assert.match(s, /if \(Date\.now\(\) - lastOhlcRefreshAt >= OHLC_REFRESH_WS_LIVE_MS\) \{ lastOhlcRefreshAt = Date\.now\(\); refreshData\(true\); \}/);
+  assert.equal(/if \(!document\.hidden && !wsLive\) refreshData\(true\);/.test(s), false);
+});
+
+test("O4 audit v2.0 : lastSuccessAt mis à jour seulement après validation du ticker/de la bougie WS", () => {
+  const sockets = [];
+  let now = 1766580000000;
+  class MockWS {
+    constructor() { this.readyState = 0; sockets.push(this); }
+    send() {}
+    close() { this.readyState = 3; if (this.onclose) this.onclose(); }
+    triggerOpen() { this.readyState = 1; if (this.onopen) this.onopen(); }
+    triggerMsg(data) { if (this.onmessage) this.onmessage({ data }); }
+  }
+  const mgr = wsMod.createWsManager({
+    WebSocketCtor: MockWS, now: () => now,
+    setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 2, clearInterval: () => {}, rand: 0,
+  });
+  const got = [];
+  mgr.subscribeTickers(["BTC-USDT-SWAP"], (t) => got.push(t));
+  mgr.subscribeCandle("BTC-USDT-SWAP", "15m", (c) => got.push(c));
+  sockets[0].triggerOpen();
+  assert.equal(mgr.getState().lastSuccessAt, null);
+
+  // Ticker invalide (prix absent / <= 0) : pas de succès
+  now += 1000;
+  sockets[0].triggerMsg(JSON.stringify({ arg: { channel: "tickers", instId: "BTC-USDT-SWAP" }, data: [{ instId: "BTC-USDT-SWAP", last: "abc" }] }));
+  sockets[0].triggerMsg(JSON.stringify({ arg: { channel: "tickers", instId: "BTC-USDT-SWAP" }, data: [{ instId: "BTC-USDT-SWAP", last: "0" }] }));
+  // Bougie invalide
+  sockets[0].triggerMsg(JSON.stringify({ arg: { channel: "candle15m", instId: "BTC-USDT-SWAP" }, data: [["x", "1", "2"]] }));
+  // Canal inconnu
+  sockets[0].triggerMsg(JSON.stringify({ arg: { channel: "books5", instId: "BTC-USDT-SWAP" }, data: [{ a: 1 }] }));
+  assert.equal(got.length, 0);
+  assert.equal(mgr.getState().lastSuccessAt, null);
+
+  now += 1000;
+  const tOk = now;
+  sockets[0].triggerMsg(JSON.stringify({ arg: { channel: "tickers", instId: "BTC-USDT-SWAP" }, data: [{ instId: "BTC-USDT-SWAP", last: "48500", open24h: "48000", ts: String(now) }] }));
+  assert.equal(got.length, 1);
+  assert.equal(mgr.getState().lastSuccessAt, tOk);
+
+  now += 1000;
+  sockets[0].triggerMsg(JSON.stringify({ arg: { channel: "tickers", instId: "BTC-USDT-SWAP" }, data: [{ instId: "BTC-USDT-SWAP", last: "-5" }] }));
+  assert.equal(mgr.getState().lastSuccessAt, tOk, "un ticker invalide ne doit pas avancer lastSuccessAt");
+
+  now += 1000;
+  const cOk = now;
+  sockets[0].triggerMsg(JSON.stringify({ arg: { channel: "candle15m", instId: "BTC-USDT-SWAP" }, data: [[String(now), "48000", "48600", "47900", "48510", "12", "0", "0", "1"]] }));
+  assert.equal(got.length, 2);
+  assert.equal(mgr.getState().lastSuccessAt, cOk);
+  mgr.destroy();
+});

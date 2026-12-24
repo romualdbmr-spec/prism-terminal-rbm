@@ -235,11 +235,11 @@
       const ch = String(msg.arg.channel || "");
       const instId = String(msg.arg.instId || "");
       const receivedAt = nowFn();
-      lastSuccessAt = receivedAt;
 
       if (ch === "tickers") {
         const parsed = parseWsTicker(msg.data[0]);
         if (!parsed) return;
+        lastSuccessAt = receivedAt; // O4 : seulement après validation réussie
         const cbs = tickerSubs.get(parsed.instId);
         if (cbs) {
           for (const cb of cbs) { try { cb(parsed, receivedAt); } catch (_) {} }
@@ -248,6 +248,7 @@
         const tf = ch.slice(6);
         const parsed = parseWsCandle(msg.data[0]);
         if (!parsed) return;
+        lastSuccessAt = receivedAt; // O4 : seulement après validation réussie
         const cbs = candleSubs.get(instId + "|" + tf);
         if (cbs) {
           for (const cb of cbs) { try { cb({ instId, tf, candle: parsed }, receivedAt); } catch (_) {} }

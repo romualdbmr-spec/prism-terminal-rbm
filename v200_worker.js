@@ -3,7 +3,7 @@
  * Déporte hors du thread principal :
  * - Détection / clustering Supports & Résistances multi-UT (parité exacte v1.9)
  * - ATR et ATR%
- * - Corrélation stricte sur 1 période exacte (règle Victor O3) + matrice de corrélation
+ * - Corrélation stricte sur 1 période exacte (règle O3) + matrice de corrélation
  * - Statistiques descriptives (volume relatif vs moyenne 20, régime de volatilité, dispersion)
  * 0 signal, 0 conseil, 0 appel réseau, 0 accès DOM.
  */
