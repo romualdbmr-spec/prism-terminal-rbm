@@ -8,7 +8,7 @@
 (function (root) {
   "use strict";
 
-  const CACHE_NAME = "prism-terminal-shell-v2.0.0";
+  const CACHE_NAME = "prism-terminal-shell-v2.0.1";
   const CACHE_PREFIX = "prism-terminal-shell-";
   const SHELL_ASSETS = Object.freeze([
     "./",
@@ -34,6 +34,7 @@
     "./v190_home.js",
     "./v200_ws.js",
     "./v200_worker.js",
+    "./v201_tf.js",
   ]);
 
   /**

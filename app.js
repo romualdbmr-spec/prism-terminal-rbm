@@ -613,7 +613,26 @@
     };
   }
 
-  async function fetchOkxCandles(instId, bar, pages = 1) {
+  // v2.0.1 : 10m = agrégation exacte de 2 bougies 5m OKX (module v201_tf.js). Les autres unités sont natives.
+  const TF201 = (typeof window !== "undefined" && window.PrismV201Tf) ? window.PrismV201Tf : null;
+  function tfSourceBar(tf) { return TF201 ? TF201.sourceBar(tf) : (tf === "10m" ? "5m" : tf); }
+  function tfIsAggregated(tf) { return tf === "10m" && !!TF201; }
+  state.src5m = [];
+  state.src5mKey = "";
+
+  function remember10mSource(instId, tf) {
+    if (tfIsAggregated(tf) && fetchOkxCandles._last10mSource && fetchOkxCandles._last10mSource.instId === instId) {
+      state.src5m = fetchOkxCandles._last10mSource.src.slice();
+      state.src5mKey = instId + "|" + tf;
+    }
+  }
+
+  function applyTfAggregation(tf, src) {
+    if (!tfIsAggregated(tf)) return src;
+    return TF201.aggregate10m(src, { format: "app", timeUnit: "s" });
+  }
+
+  async function fetchOkxCandlesRaw(instId, bar, pages = 1) {
     const url1 = `${OKX_REST}/market/candles?instId=${encodeURIComponent(instId)}&bar=${encodeURIComponent(bar)}&limit=300`;
     const r1 = await fetch(url1);
     const j1 = await r1.json();
@@ -638,6 +657,14 @@
     const byTime = new Map();
     for (const c of rows) byTime.set(c.time, c);
     return Array.from(byTime.values()).sort((a, b) => a.time - b.time);
+  }
+
+  async function fetchOkxCandles(instId, tf, pages = 1) {
+    if (!tfIsAggregated(tf)) return fetchOkxCandlesRaw(instId, tf, pages);
+    // 10m : 2× plus de bougies 5m (≈ 300 + 200) pour conserver ~250 bougies 10m.
+    const src = await fetchOkxCandlesRaw(instId, "5m", Math.max(2, pages));
+    fetchOkxCandles._last10mSource = { instId, src };
+    return applyTfAggregation("10m", src);
   }
 
   async function fetchOkxCandlesDeep(instId, bar, targetClosed = 1000, seedCandles = []) {
@@ -830,6 +857,7 @@
         ]);
         if (tk) updateTickerUI(tk);
         if (candles.length) {
+          remember10mSource(state.instId, state.tf);
           state.candles = candles;
           renderChartsFromCandles(state.candles);
         }
@@ -844,6 +872,7 @@
       const [tk, candles] = await Promise.all([fetchOkxTicker(state.instId), fetchOkxCandles(state.instId, state.tf, 1)]);
       if (tk) updateTickerUI(tk);
       if (candles && candles.length && state.candles.length) {
+        remember10mSource(state.instId, state.tf);
         const firstNew = candles[0].time;
         const kept = state.candles.filter(cd => cd.time < firstNew);
         state.candles = kept.concat(candles).slice(-520);
@@ -899,7 +928,7 @@
         op: "subscribe",
         args: [
           { channel: "tickers", instId: state.instId },
-          { channel: "candle" + state.tf, instId: state.instId }
+          { channel: "candle" + tfSourceBar(state.tf), instId: state.instId }
         ]
       };
       ws.send(JSON.stringify(subMsg));
@@ -925,9 +954,27 @@
             if (state.pendingTicker) updateTickerUI(state.pendingTicker);
           }, 300);
         }
-      } else if (msg.arg.channel === "candle" + state.tf) {
-        const bar = parseOkxCandleRow(msg.data[0]);
+      } else if (msg.arg.channel === "candle" + tfSourceBar(state.tf)) {
+        let bar = parseOkxCandleRow(msg.data[0]);
         if (!state.candles.length) return;
+        if (tfIsAggregated(state.tf)) {
+          // Mise à jour 5m -> ré-agrégation 10m (upsert sans doublon, tri strictement croissant).
+          if (state.src5mKey !== state.instId + "|" + state.tf) return;
+          const short = { t: bar.time * 1000, o: bar.open, h: bar.high, l: bar.low, c: bar.close, v: bar.volume, confirm: bar.confirm };
+          state.src5m = TF201.upsertSource(state.src5m.map(c => ({ t: c.time * 1000, o: c.open, h: c.high, l: c.low, c: c.close, v: c.volume, confirm: c.confirm })), short, 1100)
+            .map(c => ({ time: Math.floor(c.t / 1000), open: c.o, high: c.h, low: c.l, close: c.c, volume: c.v, confirm: c.confirm === undefined ? undefined : String(c.confirm) }));
+          const agg = applyTfAggregation("10m", state.src5m);
+          if (!agg.length) return;
+          bar = agg[agg.length - 1];
+          const prevLast = state.candles[state.candles.length - 1];
+          if (bar.time < prevLast.time) return; // mise à jour tardive d'une tranche passée : ignorée
+          if (bar.time > prevLast.time) {
+            // nouvelle tranche : remplacer l'historique agrégé complet pour rester cohérent
+            state.candles = agg.slice(-520);
+            renderChartsFromCandles(state.candles, false);
+            return;
+          }
+        }
         const last = state.candles[state.candles.length - 1];
         if (bar.time === last.time) {
           state.candles[state.candles.length - 1] = bar;
@@ -3464,6 +3511,8 @@
     document.querySelectorAll("#tfPills .pill").forEach(p => {
       p.classList.toggle("active", p.dataset.tf === tf);
     });
+    const tfNote = document.getElementById("tf201Note");
+    if (tfNote) tfNote.classList.toggle("hidden", tf !== "10m");
 
     // Clear entry input on asset switch so live price pre-fills cleanly
     document.getElementById("calcEntry").value = "";
@@ -3485,6 +3534,14 @@
       ]);
 
       state.candles = mainC;
+      if (tfIsAggregated(tf) && fetchOkxCandles._last10mSource && fetchOkxCandles._last10mSource.instId === instId) {
+        state.src5m = fetchOkxCandles._last10mSource.src.slice();
+        state.src5mKey = instId + "|" + tf;
+      } else {
+        state.src5m = [];
+        state.src5mKey = "";
+      }
+      TF201 && TF201.writeMainTfPref(window.localStorage, tf);
       state.candles1D = tf === "1D" ? mainC : (c1d || []);
       state.candles1W = c1w || [];
       state.fundingHistory = frHist || [];
@@ -7905,6 +7962,10 @@
     importSyncFromHash();
     updateClockAndSession();
     setInterval(updateClockAndSession, 1000);
+
+    // v2.0.1 : restaure l'unité de temps choisie (préférence locale), défaut 15m inchangé.
+    const savedTf = TF201 ? TF201.readMainTfPref(window.localStorage) : null;
+    if (savedTf) state.tf = savedTf;
 
     const posImport = importPositionFromHash();
     if (posImport) {

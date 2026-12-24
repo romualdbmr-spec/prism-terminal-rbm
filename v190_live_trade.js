@@ -27,9 +27,11 @@
   const POS_KEY = "prism_v03_positions";
   const JOURNAL_KEY = "prism_v02_journal"; // O1 : clé réelle du Journal PRISM (app.js)
   const MACRO_KEY = "prism_v02_macro";
-  const TIMEFRAMES = Object.freeze(["15m", "1H", "4H", "1D"]);
-  const TF_LABELS = Object.freeze({ "15m": "15 min", "1H": "1 h", "4H": "4 h", "1D": "1 jour" });
-  const TF_MS = Object.freeze({ "15m": 900000, "1H": 3600000, "4H": 14400000, "1D": 86400000 });
+  // v2.0.1 : unités courtes 1m / 3m / 5m (natif OKX) et 10m (2×5m agrégé), ordre chronologique.
+  const TIMEFRAMES = Object.freeze(["1m", "3m", "5m", "10m", "15m", "1H", "4H", "1D"]);
+  const TF_LABELS = Object.freeze({ "1m": "1 min", "3m": "3 min", "5m": "5 min", "10m": "10 min (2×5m)", "15m": "15 min", "1H": "1 h", "4H": "4 h", "1D": "1 jour" });
+  const TF_MS = Object.freeze({ "1m": 60000, "3m": 180000, "5m": 300000, "10m": 600000, "15m": 900000, "1H": 3600000, "4H": 14400000, "1D": 86400000 });
+  const TF201 = () => (typeof globalThis !== "undefined" && globalThis.PrismV201Tf) ? globalThis.PrismV201Tf : null;
   const ASSETS = Object.freeze([
     { instId: "BTC-USDT-SWAP", symbol: "BTC" },
     { instId: "ETH-USDT-SWAP", symbol: "ETH" },
@@ -698,6 +700,15 @@
     }
     const BASE = "https://www.okx.com/api/v5/market";
     async function loadCandles(instId, tf) {
+      const m = TF201();
+      if (tf === "10m" && m) {
+        // 10m : 300 bougies 5m -> 150 bougies 10m clôturées (agrégation exacte, tranches 10 min UTC).
+        const j5 = await fetchJson(BASE + "/candles?instId=" + encodeURIComponent(instId) + "&bar=5m&limit=300");
+        const closed5 = api.parseOkxCandles(j5 && j5.data); // bougie 5m en cours exclue
+        const agg = m.aggregate10m(closed5, { format: "short" });
+        if (agg.length && agg[agg.length - 1].agg && agg[agg.length - 1].agg.partial) agg.pop();
+        return agg;
+      }
       const j = await fetchJson(BASE + "/candles?instId=" + encodeURIComponent(instId) + "&bar=" + encodeURIComponent(tf) + "&limit=300");
       return api.parseOkxCandles(j && j.data);
     }

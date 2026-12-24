@@ -390,7 +390,8 @@ test("accueil : ticker OKX → prix, variation 24 h en % et en valeur ; entrées
 });
 
 test("accueil : sélection d'unité 15m / 1H / 4H / 1D (1J), inconnue → 4H", () => {
-  assert.deepEqual(home.TIMEFRAMES, ["15m", "1H", "4H", "1D"]);
+  // v2.0.1 : unités courtes ajoutées, unités historiques conservées dans l'ordre chronologique.
+  assert.deepEqual(home.TIMEFRAMES, ["1m", "3m", "5m", "10m", "15m", "1H", "4H", "1D"]);
   assert.equal(home.TF_LABELS["1D"], "1J");
   assert.equal(home.normalizeTf("1W"), "4H");
 });

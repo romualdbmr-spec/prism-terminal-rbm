@@ -27,8 +27,10 @@
     { instId: "ADA-USDT-SWAP", symbol: "ADA", name: "Cardano" },
     { instId: "LINK-USDT-SWAP", symbol: "LINK", name: "Chainlink" },
   ]);
-  const TIMEFRAMES = Object.freeze(["15m", "1H", "4H", "1D"]);
-  const TF_LABELS = Object.freeze({ "15m": "15m", "1H": "1H", "4H": "4H", "1D": "1J" });
+  // v2.0.1 : unités courtes 1m / 3m / 5m (natif OKX) et 10m (2×5m agrégé), ordre chronologique.
+  const TIMEFRAMES = Object.freeze(["1m", "3m", "5m", "10m", "15m", "1H", "4H", "1D"]);
+  const TF_LABELS = Object.freeze({ "1m": "1m", "3m": "3m", "5m": "5m", "10m": "10m", "15m": "15m", "1H": "1H", "4H": "4H", "1D": "1J" });
+  const TF201 = () => (typeof globalThis !== "undefined" && globalThis.PrismV201Tf) ? globalThis.PrismV201Tf : null;
   const CHART_BARS = 90;
   const SUBVIEWS = Object.freeze([
     { id: "apercu", label: "Aperçu PRISM" },
@@ -222,8 +224,29 @@
       finally { if (t) clearTimeout(t); }
     }
     const BASE = "https://www.okx.com/api/v5/market";
+    const src5m = {}; // ck -> bougies 5m sources (10m uniquement), pour le flux WS
     async function loadCandles(instId, tf, keepOpen) {
       const lt = L();
+      const m = TF201();
+      if (tf === "10m" && m && lt) {
+        // 10m : 200 bougies 5m récentes + 200 plus anciennes (history-candles) -> ~200 bougies 10m.
+        const q = "instId=" + encodeURIComponent(instId) + "&bar=5m&limit=200";
+        const j1 = await fetchJson(BASE + "/candles?" + q);
+        let rows = (j1 && Array.isArray(j1.data)) ? j1.data.slice() : [];
+        if (rows.length) {
+          const oldest = rows.reduce((mn, r) => Math.min(mn, Number(r[0])), Infinity);
+          try {
+            const j2 = await fetchJson(BASE + "/history-candles?" + q + "&after=" + oldest);
+            if (j2 && Array.isArray(j2.data)) rows = rows.concat(j2.data);
+          } catch (_) { /* page 1 conservée */ }
+        }
+        const src = lt.parseOkxCandles(rows, keepOpen);
+        src5m[instId + "|10m|" + (keepOpen ? "k" : "c")] = src;
+        const aggOut = m.aggregate10m(src, { format: "short" });
+        // S/R (keepOpen=false) : exclure une bougie 10m en cours incomplète, comme la bougie ouverte native.
+        if (!keepOpen && aggOut.length && aggOut[aggOut.length - 1].agg && aggOut[aggOut.length - 1].agg.partial) aggOut.pop();
+        return aggOut;
+      }
       const j = await fetchJson(BASE + "/candles?instId=" + encodeURIComponent(instId) + "&bar=" + encodeURIComponent(tf) + "&limit=200");
       return lt ? lt.parseOkxCandles(j && j.data, keepOpen) : [];
     }
@@ -521,7 +544,7 @@
         ? '<div class="v200-lwc-wrap"><div class="v200-lwc-ohlc"><span id="v200HomeLwcOhlc">Survoler le graphique pour lire O · H · B · C</span><span>Lightweight Charts 5.4 · Zoom &amp; survol</span></div><div id="v200HomeLwcCanvas" class="v200-lwc-canvas" role="img" aria-label="Graphique bougies interactif ' + esc(S.instId) + ' ' + esc(S.tf) + '"></div></div>'
         : chartSvg(geo, live);
       const chart = '<div class="v190h-chart">' + chartInner + '</div>' +
-        '<div class="v190h-legend">' + legend.join("") + tradeNote + (sr && !sr.ok ? '<span>' + esc(sr.message) + '</span>' : "") + '</div>';
+        '<div class="v190h-legend">' + legend.join("") + (S.tf === "10m" ? '<span class="v190h-tf-note" title="Bougies 10 min agrégées exactement à partir de 2 bougies 5 min OKX">10m (2×5m)</span>' : "") + tradeNote + (sr && !sr.ok ? '<span>' + esc(sr.message) + '</span>' : "") + '</div>';
       const bar = '<div class="v190h-analyse"><div class="v190h-analyse-title"><strong>Analyser avant d\'agir</strong><small>Outils descriptifs PRISM · 0 signal · 0 ordre</small></div>' +
         '<div class="v190h-subviews" role="tablist" aria-label="Sous-vues Analyser avant d\'agir">' + api.SUBVIEWS.map((v) => '<button type="button" class="v190h-sub' + (v.id === "apercu" ? " active" : "") + '" data-v190h-sub="' + v.id + '">' + esc(v.label) + '</button>').join("") + '</div></div>';
       return head + chart + bar;
@@ -624,8 +647,29 @@
       const mgr = ws.getSharedManager();
       const targetInst = S.instId;
       const targetTf = S.tf;
-      unsubWsCandle = mgr.subscribeCandle(targetInst, targetTf, (ev, receivedAt) => {
-        if (!ev || ev.instId !== S.instId || ev.tf !== S.tf || !ev.candle) return;
+      const m201 = TF201();
+      const agg10 = targetTf === "10m" && !!m201;
+      const subTf = agg10 ? "5m" : targetTf; // 10m : abonnement au canal natif candle5m
+      unsubWsCandle = mgr.subscribeCandle(targetInst, subTf, (ev, receivedAt) => {
+        if (!ev || ev.instId !== S.instId || S.tf !== targetTf || ev.tf !== subTf || !ev.candle) return;
+        if (agg10) {
+          const ckA = S.instId + "|10m";
+          const kSrc = ckA + "|k";
+          if (!src5m[kSrc]) return;
+          src5m[kSrc] = m201.upsertSource(src5m[kSrc], ev.candle, 440);
+          const agg = m201.aggregate10m(src5m[kSrc], { format: "short" });
+          if (!agg.length) return;
+          const prev = D.candles[ckA] || [];
+          if (prev.length && agg[agg.length - 1].t < prev[prev.length - 1].t) return;
+          D.candles[ckA] = agg;
+          D.candlesAt[ckA] = receivedAt;
+          D.candlesFail[ckA] = false;
+          const lastA = agg[agg.length - 1];
+          if (lwcSeries && lwcKey === ckA) {
+            try { lwcSeries.update({ time: Math.floor(lastA.t / 1000), open: lastA.o, high: lastA.h, low: lastA.l, close: lastA.c }); } catch (_) {}
+          }
+          return;
+        }
         const ck = S.instId + "|" + S.tf;
         const arr = D.candles[ck];
         if (arr && arr.length) {

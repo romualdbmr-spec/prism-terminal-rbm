@@ -1,0 +1,94 @@
+PASS [desktop-sombre] Vue d'ensemble : boutons unités — ['1m', '3m', '5m', '10m', '15m', '1H', '4H', '1D']
+PASS [desktop-sombre] Vue d'ensemble 1m — pressed=true REST bar=1m=True rendu=7 note=0
+PASS [desktop-sombre] Vue d'ensemble 3m — pressed=true REST bar=3m=True rendu=7 note=0
+PASS [desktop-sombre] Vue d'ensemble 5m — pressed=true REST bar=5m=True rendu=7 note=0
+PASS [desktop-sombre] Vue d'ensemble 10m — pressed=true REST bar=5m=True rendu=7 note=1
+PASS [desktop-sombre] Vue d'ensemble 15m — pressed=true REST bar=15m=True rendu=7 note=0
+PASS [desktop-sombre] Vue d'ensemble 1H — pressed=true REST bar=1H=True rendu=7 note=0
+PASS [desktop-sombre] Vue d'ensemble 4H — pressed=true REST bar=4H=True rendu=7 note=0
+PASS [desktop-sombre] Vue d'ensemble 1D — pressed=true REST bar=1D=True rendu=7 note=0
+PASS [desktop-sombre] Trade en Direct : boutons unités — ['1m', '3m', '5m', '10m', '15m', '1H', '4H', '1D']
+PASS [desktop-sombre] Trade en Direct 1m — pressed=true REST bar=1m=True libellé2x5m=True
+PASS [desktop-sombre] Trade en Direct 3m — pressed=true REST bar=3m=True libellé2x5m=True
+PASS [desktop-sombre] Trade en Direct 5m — pressed=true REST bar=5m=True libellé2x5m=True
+PASS [desktop-sombre] Trade en Direct 10m — pressed=true REST bar=5m=True libellé2x5m=True
+PASS [desktop-sombre] Trade en Direct 15m — pressed=true REST bar=15m=True libellé2x5m=True
+PASS [desktop-sombre] Trade en Direct 1H — pressed=true REST bar=1H=True libellé2x5m=True
+PASS [desktop-sombre] Trade en Direct 4H — pressed=true REST bar=4H=True libellé2x5m=True
+PASS [desktop-sombre] Trade en Direct 1D — pressed=true REST bar=1D=True libellé2x5m=True
+PASS [desktop-sombre] accueil : pas de débordement horizontal — scrollWidth=1440
+PASS [desktop-sombre] graphique principal 1m — actif=1m REST bar=1m=True canvas=7 note_ok=True pref=1m ws candle1m envoyé=True
+PASS [desktop-sombre] graphique principal 3m — actif=3m REST bar=3m=True canvas=7 note_ok=True pref=3m ws candle3m envoyé=True
+PASS [desktop-sombre] graphique principal 5m — actif=5m REST bar=5m=True canvas=7 note_ok=True pref=5m ws candle5m envoyé=True
+PASS [desktop-sombre] graphique principal 10m — actif=10m REST bar=5m=True canvas=7 note_ok=True pref=10m ws candle5m envoyé=True
+PASS [desktop-sombre] graphique principal 15m — actif=15m REST bar=15m=True canvas=7 note_ok=True pref=15m ws candle15m envoyé=True
+PASS [desktop-sombre] graphique principal 1H — actif=1H REST bar=1H=True canvas=7 note_ok=True pref=1H ws candle1H envoyé=True
+PASS [desktop-sombre] graphique principal 4H — actif=4H REST bar=4H=True canvas=7 note_ok=True pref=4H ws candle4H envoyé=True
+PASS [desktop-sombre] graphique principal 1D — actif=1D REST bar=1D=True canvas=7 note_ok=True pref=1D ws candle1D envoyé=True
+PASS [desktop-sombre] préférence unité restaurée après rechargement (1D) — 1D
+PASS [desktop-sombre] pas de débordement horizontal — scrollWidth=1440
+PASS [desktop-sombre] 0 erreur console
+PASS [desktop-clair] Vue d'ensemble : boutons unités — ['1m', '3m', '5m', '10m', '15m', '1H', '4H', '1D']
+PASS [desktop-clair] Vue d'ensemble 1m — pressed=true REST bar=1m=True rendu=7 note=0
+PASS [desktop-clair] Vue d'ensemble 3m — pressed=true REST bar=3m=True rendu=7 note=0
+PASS [desktop-clair] Vue d'ensemble 5m — pressed=true REST bar=5m=True rendu=7 note=0
+PASS [desktop-clair] Vue d'ensemble 10m — pressed=true REST bar=5m=True rendu=7 note=1
+PASS [desktop-clair] Vue d'ensemble 15m — pressed=true REST bar=15m=True rendu=7 note=0
+PASS [desktop-clair] Vue d'ensemble 1H — pressed=true REST bar=1H=True rendu=7 note=0
+PASS [desktop-clair] Vue d'ensemble 4H — pressed=true REST bar=4H=True rendu=7 note=0
+PASS [desktop-clair] Vue d'ensemble 1D — pressed=true REST bar=1D=True rendu=7 note=0
+PASS [desktop-clair] Trade en Direct : boutons unités — ['1m', '3m', '5m', '10m', '15m', '1H', '4H', '1D']
+PASS [desktop-clair] Trade en Direct 1m — pressed=true REST bar=1m=True libellé2x5m=True
+PASS [desktop-clair] Trade en Direct 3m — pressed=true REST bar=3m=True libellé2x5m=True
+PASS [desktop-clair] Trade en Direct 5m — pressed=true REST bar=5m=True libellé2x5m=True
+PASS [desktop-clair] Trade en Direct 10m — pressed=true REST bar=5m=True libellé2x5m=True
+PASS [desktop-clair] Trade en Direct 15m — pressed=true REST bar=15m=True libellé2x5m=True
+PASS [desktop-clair] Trade en Direct 1H — pressed=true REST bar=1H=True libellé2x5m=True
+PASS [desktop-clair] Trade en Direct 4H — pressed=true REST bar=4H=True libellé2x5m=True
+PASS [desktop-clair] Trade en Direct 1D — pressed=true REST bar=1D=True libellé2x5m=True
+PASS [desktop-clair] accueil : pas de débordement horizontal — scrollWidth=1440
+PASS [desktop-clair] graphique principal 1m — actif=1m REST bar=1m=True canvas=7 note_ok=True pref=1m ws candle1m envoyé=True
+PASS [desktop-clair] graphique principal 3m — actif=3m REST bar=3m=True canvas=7 note_ok=True pref=3m ws candle3m envoyé=True
+PASS [desktop-clair] graphique principal 5m — actif=5m REST bar=5m=True canvas=7 note_ok=True pref=5m ws candle5m envoyé=True
+PASS [desktop-clair] graphique principal 10m — actif=10m REST bar=5m=True canvas=7 note_ok=True pref=10m ws candle5m envoyé=True
+PASS [desktop-clair] graphique principal 15m — actif=15m REST bar=15m=True canvas=7 note_ok=True pref=15m ws candle15m envoyé=True
+PASS [desktop-clair] graphique principal 1H — actif=1H REST bar=1H=True canvas=7 note_ok=True pref=1H ws candle1H envoyé=True
+PASS [desktop-clair] graphique principal 4H — actif=4H REST bar=4H=True canvas=7 note_ok=True pref=4H ws candle4H envoyé=True
+PASS [desktop-clair] graphique principal 1D — actif=1D REST bar=1D=True canvas=7 note_ok=True pref=1D ws candle1D envoyé=True
+PASS [desktop-clair] préférence unité restaurée après rechargement (1D) — 1D
+PASS [desktop-clair] pas de débordement horizontal — scrollWidth=1440
+PASS [desktop-clair] thème clair actif — light
+PASS [desktop-clair] 0 erreur console
+PASS [mobile-sombre] Vue d'ensemble : boutons unités — ['1m', '3m', '5m', '10m', '15m', '1H', '4H', '1D']
+PASS [mobile-sombre] Vue d'ensemble 1m — pressed=true REST bar=1m=True rendu=7 note=0
+PASS [mobile-sombre] Vue d'ensemble 3m — pressed=true REST bar=3m=True rendu=7 note=0
+PASS [mobile-sombre] Vue d'ensemble 5m — pressed=true REST bar=5m=True rendu=7 note=0
+PASS [mobile-sombre] Vue d'ensemble 10m — pressed=true REST bar=5m=True rendu=7 note=1
+PASS [mobile-sombre] Vue d'ensemble 15m — pressed=true REST bar=15m=True rendu=7 note=0
+PASS [mobile-sombre] Vue d'ensemble 1H — pressed=true REST bar=1H=True rendu=7 note=0
+PASS [mobile-sombre] Vue d'ensemble 4H — pressed=true REST bar=4H=True rendu=7 note=0
+PASS [mobile-sombre] Vue d'ensemble 1D — pressed=true REST bar=1D=True rendu=7 note=0
+PASS [mobile-sombre] Trade en Direct : boutons unités — ['1m', '3m', '5m', '10m', '15m', '1H', '4H', '1D']
+PASS [mobile-sombre] Trade en Direct 1m — pressed=true REST bar=1m=True libellé2x5m=True
+PASS [mobile-sombre] Trade en Direct 3m — pressed=true REST bar=3m=True libellé2x5m=True
+PASS [mobile-sombre] Trade en Direct 5m — pressed=true REST bar=5m=True libellé2x5m=True
+PASS [mobile-sombre] Trade en Direct 10m — pressed=true REST bar=5m=True libellé2x5m=True
+PASS [mobile-sombre] Trade en Direct 15m — pressed=true REST bar=15m=True libellé2x5m=True
+PASS [mobile-sombre] Trade en Direct 1H — pressed=true REST bar=1H=True libellé2x5m=True
+PASS [mobile-sombre] Trade en Direct 4H — pressed=true REST bar=4H=True libellé2x5m=True
+PASS [mobile-sombre] Trade en Direct 1D — pressed=true REST bar=1D=True libellé2x5m=True
+PASS [mobile-sombre] accueil : pas de débordement horizontal — scrollWidth=390
+PASS [mobile-sombre] graphique principal 1m — actif=1m REST bar=1m=True canvas=7 note_ok=True pref=1m ws candle1m envoyé=True
+PASS [mobile-sombre] graphique principal 3m — actif=3m REST bar=3m=True canvas=7 note_ok=True pref=3m ws candle3m envoyé=True
+PASS [mobile-sombre] graphique principal 5m — actif=5m REST bar=5m=True canvas=7 note_ok=True pref=5m ws candle5m envoyé=True
+PASS [mobile-sombre] graphique principal 10m — actif=10m REST bar=5m=True canvas=7 note_ok=True pref=10m ws candle5m envoyé=True
+PASS [mobile-sombre] graphique principal 15m — actif=15m REST bar=15m=True canvas=7 note_ok=True pref=15m ws candle15m envoyé=True
+PASS [mobile-sombre] graphique principal 1H — actif=1H REST bar=1H=True canvas=7 note_ok=True pref=1H ws candle1H envoyé=True
+PASS [mobile-sombre] graphique principal 4H — actif=4H REST bar=4H=True canvas=7 note_ok=True pref=4H ws candle4H envoyé=True
+PASS [mobile-sombre] graphique principal 1D — actif=1D REST bar=1D=True canvas=7 note_ok=True pref=1D ws candle1D envoyé=True
+PASS [mobile-sombre] préférence unité restaurée après rechargement (1D) — 1D
+PASS [mobile-sombre] pas de débordement horizontal — scrollWidth=390
+PASS [mobile-sombre] 0 erreur console
+PASS [hors-ligne] mode hors ligne : page rendue sans crash, message honnête
+PASS [hors-ligne] mode hors ligne : 0 erreur JS non gérée
+TOTAL 93  PASS 93  FAIL 0

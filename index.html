@@ -60,7 +60,9 @@
 
         <div class="pill-group" id="tfPills" role="group" aria-label="Unités de temps">
           <button class="pill" data-tf="1m">1m</button>
+          <button class="pill" data-tf="3m">3m</button>
           <button class="pill" data-tf="5m">5m</button>
+          <button class="pill" data-tf="10m" title="Bougies 10 min agrégées exactement à partir de 2 bougies 5 min OKX (2×5m)">10m</button>
           <button class="pill active" data-tf="15m">15m</button>
           <button class="pill" data-tf="1H">1H</button>
           <button class="pill" data-tf="4H">4H</button>
@@ -366,6 +368,7 @@
             <div id="mainChart" class="chart-canvas"></div>
             <div id="zoneOverlayLayer" class="zone-overlay-layer" aria-hidden="true"></div>
             <div id="chartRiskBadge" class="chart-risk-badge hidden" role="status" aria-live="polite"></div>
+            <div id="tf201Note" class="tf201-note hidden" role="note" title="Bougies 10 min agrégées exactement à partir de 2 bougies 5 min OKX (tranches alignées sur 10 min UTC)">10m (2×5m)</div>
           </div>
           <div id="dualChartsWrap" class="dual-charts-wrap hidden" aria-label="Double graphique synchronisé 4H et 15m">
             <div class="dual-pane">
@@ -1753,6 +1756,7 @@
   <script src="v080.js?v=1.5"></script>
   <script src="v090.js?v=1.5"></script>
   <script src="v100.js?v=1.5"></script>
+  <script src="v201_tf.js?v=2.0.1"></script>
   <script src="app.js?v=2.0.0"></script>
   <script src="v110.js?v=1.5"></script>
   <script src="v130.js?v=1.5"></script>

@@ -31,7 +31,8 @@
   "use strict";
 
   const VERSION = "2.0.0";
-  const TIMEFRAMES = Object.freeze(["15m", "1H", "4H", "1D"]);
+  // v2.0.1 : unités courtes acceptées pour l'étiquette des pivots S/R (1m / 3m / 5m / 10m).
+  const TIMEFRAMES = Object.freeze(["1m", "3m", "5m", "10m", "15m", "1H", "4H", "1D"]);
   const PIVOT_K = 3;
   const MERGE_ATR_FRACTION = 0.25;
   const TEST_TOL_ATR_FRACTION = 0.1;
