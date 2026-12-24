@@ -535,11 +535,23 @@
     if (!TABS.some((t) => t.id === tabId)) return;
     state.activeTab = tabId;
     try { localStorage.setItem(ACTIVE_TAB_KEY, tabId); } catch (_) {}
-    renderTabs();
-    document.querySelectorAll(".v170-pane").forEach((p) => {
-      p.classList.toggle("active", p.id === "v170-pane-" + tabId);
-    });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    const apply = () => {
+      renderTabs();
+      document.querySelectorAll(".v170-pane").forEach((p) => {
+        p.classList.toggle("active", p.id === "v170-pane-" + tabId);
+      });
+    };
+    const reduceMotion = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (typeof document !== "undefined" && typeof document.startViewTransition === "function" && !reduceMotion) {
+      try {
+        document.startViewTransition(apply);
+      } catch (_) {
+        apply();
+      }
+    } else {
+      apply();
+    }
+    window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
   }
 
   // -------------------------------------------------------------------------

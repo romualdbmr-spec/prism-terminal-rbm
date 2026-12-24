@@ -386,6 +386,23 @@
     return res;
   }
 
+  const _v120MarkersMap = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+  function setSeriesMarkersV5(series, markers) {
+    if (!series) return;
+    const LWC = typeof window !== "undefined" ? window.LightweightCharts : null;
+    if (LWC && typeof LWC.createSeriesMarkers === "function") {
+      let plugin = _v120MarkersMap ? _v120MarkersMap.get(series) : null;
+      if (!plugin) {
+        plugin = LWC.createSeriesMarkers(series, Array.isArray(markers) ? markers : []);
+        if (_v120MarkersMap) _v120MarkersMap.set(series, plugin);
+      } else {
+        plugin.setMarkers(Array.isArray(markers) ? markers : []);
+      }
+      return;
+    }
+    if (typeof series.setMarkers === "function") series.setMarkers(Array.isArray(markers) ? markers : []);
+  }
+
   function clearSmcOverlays() {
     const bridge = getBridge();
     const series = bridge ? bridge.getCandleSeries() : null;
@@ -393,7 +410,7 @@
       for (const pl of v120State.smc.priceLines) {
         try { series.removePriceLine(pl); } catch (_) {}
       }
-      try { series.setMarkers([]); } catch (_) {}
+      try { setSeriesMarkersV5(series, []); } catch (_) {}
     }
     v120State.smc.priceLines = [];
   }
@@ -506,7 +523,7 @@
 
     if (markers.length) {
       markers.sort((a, b) => a.time - b.time);
-      try { series.setMarkers(markers); } catch (_) {}
+      try { setSeriesMarkersV5(series, markers); } catch (_) {}
     }
 
     const summary = activeLabels.length

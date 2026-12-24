@@ -788,9 +788,14 @@
         { hasData: !!liveObj, receivedAt: data.liveAt[sel.instId], failed: data.liveFail[sel.instId] === true },
         { hasData: candles.length > 0, receivedAt: data.candlesAt[sel.instId + "|" + tf], failed: data.candlesFail[sel.instId + "|" + tf] === true },
       ]);
-      const freshHtml = fr.stale
+      const wsMod = typeof window !== "undefined" && window.PrismV200Ws ? window.PrismV200Ws : null;
+      const wsSt = wsMod ? wsMod.getSharedManager().getState() : null;
+      const fluxPill = wsSt ? ' <span class="v200-flux-pill ' + esc(wsSt.status) + '">' + esc(wsSt.label) + '</span>' : '';
+      const freshHtml = fluxPill + (fr.stale
         ? ' · <strong class="v190-stale">' + esc(fr.text) + ' (Paris)</strong>'
-        : (fr.lastSuccessAt ? ' · actualisé ' + esc(fmtTimeParis(fr.lastSuccessAt)) + ' (Paris)' : '');
+        : (wsSt && wsSt.status === "offline" && fr.lastSuccessAt
+          ? ' · <strong class="v190-stale">Données non actualisées depuis ' + esc(api.fmtHmParis(fr.lastSuccessAt)) + ' (Paris)</strong>'
+          : (fr.lastSuccessAt ? ' · actualisé ' + esc(fmtTimeParis(fr.lastSuccessAt)) + ' (Paris)' : '')));
 
       // Cadre de risque : positions du Journal ; la simulation s'y ajoute si elle est affichée et complète
       const priceByInst = {};
@@ -1010,7 +1015,27 @@
       }
       window.addEventListener("prism:positions-updated", () => setTimeout(() => { rerenderControls(); rerenderBody(); refreshData(false); }, 0));
       window.addEventListener("prism:journal-updated", () => setTimeout(() => { rerenderControls(); rerenderBody(); }, 0));
-      setInterval(() => { if (!document.hidden) refreshData(true); }, 30000);
+      if (typeof window !== "undefined" && window.PrismV200Ws) {
+        const mgr = window.PrismV200Ws.getSharedManager();
+        let wsTickDebounce = null;
+        mgr.subscribeTickers(api.ASSETS.map((a) => a.instId), (ticker, receivedAt) => {
+          data.live[ticker.instId] = { price: ticker.last, ts: receivedAt };
+          data.liveAt[ticker.instId] = receivedAt;
+          data.liveFail[ticker.instId] = false;
+          data.error = null;
+          if (!wsTickDebounce) {
+            wsTickDebounce = setTimeout(() => { wsTickDebounce = null; rerenderBody(); }, 800);
+          }
+        });
+        mgr.onStatus((st) => {
+          if (st.status === "rest") refreshData(true);
+          if (st.status === "offline") rerenderBody();
+        });
+      }
+      setInterval(() => {
+        const wsLive = typeof window !== "undefined" && window.PrismV200Ws && window.PrismV200Ws.getSharedManager().getState().status === "live";
+        if (!document.hidden && !wsLive) refreshData(true);
+      }, 30000);
     }
     /** v1.9 accueil : sélection d'actif depuis la watchlist (position du Journal si ouverte, sinon simulation pédagogique). */
     function selectAsset(instId) {

@@ -5,7 +5,7 @@
   // CONSTANTS & STATE
   // =========================================================================
   const OKX_REST = "https://www.okx.com/api/v5";
-  const OKX_WS = "wss://ws.okx.com:8443/ws/v5/public";
+  const OKX_WS = "wss://ws.okx.com/ws/v5/public";
   const CORE_ASSETS = ["BTC-USDT-SWAP", "ENA-USDT-SWAP", "XRP-USDT-SWAP"];
   const STORAGE_KEYS = {
     theme: "prism_v02_theme",
@@ -975,6 +975,42 @@
     };
   }
 
+
+  const _lwcMarkersMap = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+  function setLwcMarkers(series, markers) {
+    if (!series) return;
+    const LWC = window.LightweightCharts;
+    if (LWC && typeof LWC.createSeriesMarkers === "function") {
+      let plugin = _lwcMarkersMap ? _lwcMarkersMap.get(series) : null;
+      if (!plugin) {
+        plugin = LWC.createSeriesMarkers(series, Array.isArray(markers) ? markers : []);
+        if (_lwcMarkersMap) _lwcMarkersMap.set(series, plugin);
+      } else {
+        plugin.setMarkers(Array.isArray(markers) ? markers : []);
+      }
+      return;
+    }
+    if (typeof series.setMarkers === "function") {
+      series.setMarkers(Array.isArray(markers) ? markers : []);
+    }
+  }
+  function addLwcSeries(chart, typeName, opts) {
+    const LWC = window.LightweightCharts;
+    if (chart && typeof chart.addSeries === "function" && LWC && LWC[typeName]) {
+      return chart.addSeries(LWC[typeName], opts);
+    }
+    const legacy = {
+      CandlestickSeries: "addCandlestickSeries",
+      LineSeries: "addLineSeries",
+      HistogramSeries: "addHistogramSeries",
+      AreaSeries: "addAreaSeries",
+    }[typeName];
+    if (chart && legacy && typeof chart[legacy] === "function") {
+      return chart[legacy](opts);
+    }
+    throw new Error("Unsupported LightweightCharts series type: " + typeName);
+  }
+
   function initCharts() {
     const LWC = window.LightweightCharts;
     const c = getChartColors();
@@ -982,7 +1018,7 @@
     const rsiEl = document.getElementById("rsiChart");
 
     mainChart = LWC.createChart(mainEl, {
-      layout: { background: { color: c.bg }, textColor: c.text, fontSize: 11 },
+      layout: { background: { color: c.bg }, textColor: c.text, fontSize: 11, attributionLogo: false },
       grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
       crosshair: { mode: LWC.CrosshairMode.Normal },
       rightPriceScale: { borderColor: c.border, scaleMargins: { top: 0.08, bottom: 0.12 } },
@@ -1005,7 +1041,7 @@
       mainEl.addEventListener("pointercancel", up, { capture: true, passive: true });
     })();
 
-    candleSeries = mainChart.addCandlestickSeries({
+    candleSeries = addLwcSeries(mainChart, "CandlestickSeries", {
       upColor: "#22C55E",
       downColor: "#F87171",
       borderUpColor: "#22C55E",
@@ -1015,7 +1051,7 @@
     });
 
     // Session subtle bottom bar (Filtre horaire v4.3)
-    sessionSeries = mainChart.addHistogramSeries({
+    sessionSeries = addLwcSeries(mainChart, "HistogramSeries", {
       priceScaleId: "sessions",
       priceFormat: { type: "volume" },
       lastValueVisible: false,
@@ -1026,17 +1062,17 @@
       visible: false
     });
 
-    bbUpperSeries = mainChart.addLineSeries({ color: "rgba(167, 139, 250, 0.65)", lineWidth: 1, lastValueVisible: false, priceLineVisible: false });
-    bbMidSeries = mainChart.addLineSeries({ color: "rgba(167, 139, 250, 0.35)", lineWidth: 1, lineStyle: 2, lastValueVisible: false, priceLineVisible: false });
-    bbLowerSeries = mainChart.addLineSeries({ color: "rgba(167, 139, 250, 0.65)", lineWidth: 1, lastValueVisible: false, priceLineVisible: false });
+    bbUpperSeries = addLwcSeries(mainChart, "LineSeries", { color: "rgba(167, 139, 250, 0.65)", lineWidth: 1, lastValueVisible: false, priceLineVisible: false });
+    bbMidSeries = addLwcSeries(mainChart, "LineSeries", { color: "rgba(167, 139, 250, 0.35)", lineWidth: 1, lineStyle: 2, lastValueVisible: false, priceLineVisible: false });
+    bbLowerSeries = addLwcSeries(mainChart, "LineSeries", { color: "rgba(167, 139, 250, 0.65)", lineWidth: 1, lastValueVisible: false, priceLineVisible: false });
 
-    ema20Series = mainChart.addLineSeries({ color: "#38BDF8", lineWidth: 1.5, lastValueVisible: false, priceLineVisible: false });
-    ema50Series = mainChart.addLineSeries({ color: "#FFB454", lineWidth: 1.5, lastValueVisible: false, priceLineVisible: false });
-    ema200Series = mainChart.addLineSeries({ color: "#EC94AB", lineWidth: 1.8, lastValueVisible: false, priceLineVisible: false });
+    ema20Series = addLwcSeries(mainChart, "LineSeries", { color: "#38BDF8", lineWidth: 1.5, lastValueVisible: false, priceLineVisible: false });
+    ema50Series = addLwcSeries(mainChart, "LineSeries", { color: "#FFB454", lineWidth: 1.5, lastValueVisible: false, priceLineVisible: false });
+    ema200Series = addLwcSeries(mainChart, "LineSeries", { color: "#EC94AB", lineWidth: 1.8, lastValueVisible: false, priceLineVisible: false });
 
     // RSI Chart (RSI Couleurs v4.2)
     rsiChart = LWC.createChart(rsiEl, {
-      layout: { background: { color: c.bg }, textColor: c.text, fontSize: 11 },
+      layout: { background: { color: c.bg }, textColor: c.text, fontSize: 11, attributionLogo: false },
       grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
       crosshair: { mode: LWC.CrosshairMode.Normal },
       rightPriceScale: { borderColor: c.border, scaleMargins: { top: 0.1, bottom: 0.1 } },
@@ -1044,7 +1080,7 @@
       localization: { locale: "fr-FR", timeFormatter: parisCrosshair }
     });
 
-    rsiSeries = rsiChart.addLineSeries({
+    rsiSeries = addLwcSeries(rsiChart, "LineSeries", {
       lineWidth: 2,
       autoscaleInfoProvider: () => ({ priceRange: { minValue: 5, maxValue: 95 } }),
       priceFormat: { type: "price", precision: 1, minMove: 0.1 },
@@ -1921,7 +1957,7 @@
         const pts = [item.p1, item.p2].sort((a, b) => a.time - b.time);
         if (pts[0].time < pts[1].time && Number.isFinite(pts[0].price) && Number.isFinite(pts[1].price)) {
           try {
-            const ls = mainChart.addLineSeries({
+            const ls = addLwcSeries(mainChart, "LineSeries", {
               color: "#E879F9",
               lineWidth: 2,
               lastValueVisible: false,
@@ -2861,14 +2897,14 @@
     for (const d of shown) {
       const bull = d.type.includes("Bull");
       const col = d.hidden ? (bull ? "rgba(34,197,94,0.6)" : "rgba(239,68,68,0.6)") : (bull ? "#22c55e" : "#ef4444");
-      const ls = rsiChart.addLineSeries({ color: col, lineWidth: 2, lineStyle: d.hidden ? 2 : 0, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceScaleId: "right" });
+      const ls = addLwcSeries(rsiChart, "LineSeries", { color: col, lineWidth: 2, lineStyle: d.hidden ? 2 : 0, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceScaleId: "right" });
       ls.setData([{ time: candles[d.a.i].time, value: d.a.v }, { time: candles[d.b.i].time, value: d.b.v }]);
       divSeries.push(ls);
       const pedLabel = d.hidden ? (bull ? "Div. cachée H" : "Div. cachée B") : (bull ? "Div. haussière" : "Div. baissière");
       markers.push({ time: candles[d.b.i].time, position: bull ? "belowBar" : "aboveBar", color: col, shape: "circle", text: pedLabel });
     }
     markers.sort((x, y) => x.time - y.time);
-    rsiSeries.setMarkers(markers);
+    setLwcMarkers(rsiSeries, markers);
     const last = shown.length ? shown.reduce((m, d) => d.b.i > m.b.i ? d : m, shown[0]) : null;
     state.div.count = shown.length;
     state.div.last = last ? { type: last.type, time: candles[last.b.i].time, barsAgo: candles.length - 1 - last.b.i } : null;
@@ -5848,7 +5884,7 @@
     const mkOpts = (el) => ({
       width: Math.max(200, el.clientWidth || 320),
       height: Math.max(180, el.clientHeight || 320),
-      layout: { background: { color: c.bg }, textColor: c.text, fontSize: 11 },
+      layout: { background: { color: c.bg }, textColor: c.text, fontSize: 11, attributionLogo: false },
       grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
       crosshair: { mode: LWC.CrosshairMode.Normal },
       rightPriceScale: { borderColor: c.border },
@@ -5856,18 +5892,18 @@
     });
 
     dualChart4H = LWC.createChart(el4H, mkOpts(el4H));
-    dualSeries4H = dualChart4H.addCandlestickSeries({
+    dualSeries4H = addLwcSeries(dualChart4H, "CandlestickSeries", {
       upColor: "#26A69A", downColor: "#EF5350", borderVisible: false, wickUpColor: "#26A69A", wickDownColor: "#EF5350"
     });
-    dualEma20_4H = dualChart4H.addLineSeries({ color: "#38BDF8", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
-    dualEma50_4H = dualChart4H.addLineSeries({ color: "#F59E0B", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+    dualEma20_4H = addLwcSeries(dualChart4H, "LineSeries", { color: "#38BDF8", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+    dualEma50_4H = addLwcSeries(dualChart4H, "LineSeries", { color: "#F59E0B", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
 
     dualChart15m = LWC.createChart(el15m, mkOpts(el15m));
-    dualSeries15m = dualChart15m.addCandlestickSeries({
+    dualSeries15m = addLwcSeries(dualChart15m, "CandlestickSeries", {
       upColor: "#26A69A", downColor: "#EF5350", borderVisible: false, wickUpColor: "#26A69A", wickDownColor: "#EF5350"
     });
-    dualEma20_15m = dualChart15m.addLineSeries({ color: "#38BDF8", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
-    dualEma50_15m = dualChart15m.addLineSeries({ color: "#F59E0B", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+    dualEma20_15m = addLwcSeries(dualChart15m, "LineSeries", { color: "#38BDF8", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+    dualEma50_15m = addLwcSeries(dualChart15m, "LineSeries", { color: "#F59E0B", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
 
     dualChart4H.subscribeCrosshairMove((p) => {
       const el = document.getElementById("dual4hOhlc");

@@ -196,7 +196,17 @@
     const L = () => window.PrismV190LiveTrade || null;
     const S = { instId: "BTC-USDT-SWAP", tf: "4H", wlOpen: true };
     // R2 : *At = heure de dernière réception RÉUSSIE ; *Fail = dernier appel en échec (ancienne donnée conservée).
-    const D = { tickers: {}, candles: {}, srCandles: {}, tickersAt: null, candlesAt: {}, srCandlesAt: {}, tickersFail: false, candlesFail: {}, srCandlesFail: {}, lastAttemptAt: null, loading: false, error: null };
+    const D = { tickers: {}, candles: {}, srCandles: {}, srCache: {}, tickersAt: null, candlesAt: {}, srCandlesAt: {}, tickersFail: false, candlesFail: {}, srCandlesFail: {}, lastAttemptAt: null, loading: false, error: null, wsState: "connecting" };
+    let lwcChart = null, lwcSeries = null, lwcRo = null, lwcKey = "";
+    let unsubWsTickers = null, unsubWsCandle = null, unsubWsStatus = null, wsRenderTimer = null;
+    function getWs() { return typeof window !== "undefined" && window.PrismV200Ws ? window.PrismV200Ws : null; }
+    function getWorker() { return typeof window !== "undefined" && window.PrismV200Worker ? window.PrismV200Worker : null; }
+    function destroyLwc() {
+      if (lwcRo) { try { lwcRo.disconnect(); } catch (_) {} lwcRo = null; }
+      if (lwcChart) { try { lwcChart.remove(); } catch (_) {} lwcChart = null; }
+      lwcSeries = null;
+      lwcKey = "";
+    }
     const esc = api.esc;
     function store() { try { return window.localStorage; } catch (_) { return null; } }
     const prefs = api.readHomePrefs(store());
@@ -261,12 +271,22 @@
       if (lt && typeof lt.freshnessStatus === "function") return lt.freshnessStatus(items);
       return { stale: false, lastSuccessAt: D.tickersAt, text: "" };
     }
+    function fluxPillHtml() {
+      const ws = getWs();
+      const st = D.wsState || "connecting";
+      const label = ws ? ws.statusLabel(st) : (st === "live" ? "Flux direct OKX" : st === "offline" ? "Hors ligne" : "Mode secours REST");
+      return '<span class="v200-flux-pill ' + esc(st) + '" data-v200-flux="' + esc(st) + '">' + esc(label) + '</span>';
+    }
     function freshnessNote() {
-      if (D.error) return esc(D.error);
+      const pill = fluxPillHtml() + " ";
+      if (D.error) return pill + esc(D.error);
       const fr = freshness();
-      if (fr.stale) return '<strong class="v190h-stale">' + esc(fr.text) + ' (Paris)</strong> · variation 24 h';
-      if (fr.lastSuccessAt) return "Actualisé " + esc(timeParis(fr.lastSuccessAt)) + " (Paris) · variation 24 h";
-      return "Chargement des prix publics OKX…";
+      if (fr.stale) return pill + '<strong class="v190h-stale">' + esc(fr.text) + ' (Paris)</strong> · variation 24 h';
+      if (D.wsState === "offline" && fr.lastSuccessAt) {
+        return pill + '<strong class="v190h-stale">Données non actualisées depuis ' + esc(timeParis(fr.lastSuccessAt)) + ' (Paris)</strong> · variation 24 h';
+      }
+      if (fr.lastSuccessAt) return pill + "Actualisé " + esc(timeParis(fr.lastSuccessAt)) + " (Paris) · variation 24 h";
+      return pill + "Chargement des prix publics OKX…";
     }
     function livePrice(instId) { const t = D.tickers[instId]; return t ? t.last : null; }
     function chgCls(v) { return v === null || v === undefined ? "flat" : v > 0 ? "up" : v < 0 ? "down" : "flat"; }
@@ -356,6 +376,121 @@
       return parts.join("");
     }
 
+    function canUseLwc() {
+      if (typeof window === "undefined" || !window.LightweightCharts) return false;
+      const LWC = window.LightweightCharts;
+      return typeof LWC.createChart === "function" && !!LWC.CandlestickSeries;
+    }
+
+    function lwcThemeColors() {
+      const isLight = typeof document !== "undefined" && document.documentElement && document.documentElement.getAttribute("data-theme") === "light";
+      return isLight
+        ? { bg: "#FFFFFF", text: "#334155", grid: "rgba(15, 23, 42, 0.06)", border: "rgba(15, 23, 42, 0.14)", up: "#16A34A", down: "#DC2626" }
+        : { bg: "#0E1621", text: "#CBD5E1", grid: "rgba(148, 163, 184, 0.08)", border: "rgba(148, 163, 184, 0.18)", up: "#22C55E", down: "#F87171" };
+    }
+
+    function lwcLevelStyle(kind) {
+      if (kind === "res") return { color: "#EF4444", lineStyle: 2, lineWidth: 1 };
+      if (kind === "sup") return { color: "#10B981", lineStyle: 2, lineWidth: 1 };
+      if (kind === "entry") return { color: "#3B82F6", lineStyle: 0, lineWidth: 2 };
+      if (kind === "stop") return { color: "#DC2626", lineStyle: 0, lineWidth: 2 };
+      if (kind === "tp") return { color: "#059669", lineStyle: 0, lineWidth: 2 };
+      return { color: "#64748B", lineStyle: 2, lineWidth: 1 };
+    }
+
+    function mountLwcHomeChart(root, candles, drawnLevels) {
+      destroyLwc();
+      if (!canUseLwc() || !candles || candles.length < 2) return false;
+      const host = root.querySelector("#v200HomeLwcCanvas");
+      if (!host) return false;
+      const LWC = window.LightweightCharts;
+      const c = lwcThemeColors();
+      const width = Math.max(260, host.clientWidth || 640);
+      const height = Math.max(300, host.clientHeight || 360);
+      try {
+        const chart = LWC.createChart(host, {
+          width,
+          height,
+          layout: { background: { color: c.bg }, textColor: c.text, fontSize: 11, attributionLogo: false },
+          grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
+          crosshair: { mode: LWC.CrosshairMode ? LWC.CrosshairMode.Normal : 0 },
+          rightPriceScale: { borderColor: c.border, scaleMargins: { top: 0.08, bottom: 0.08 } },
+          timeScale: { borderColor: c.border, timeVisible: true, secondsVisible: false },
+          localization: { locale: "fr-FR" },
+          handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+          handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { time: true, price: true } },
+        });
+        const series = chart.addSeries(LWC.CandlestickSeries, {
+          upColor: c.up,
+          downColor: c.down,
+          borderUpColor: c.up,
+          borderDownColor: c.down,
+          wickUpColor: c.up,
+          wickDownColor: c.down,
+        });
+        const bars = candles.slice(-api.CHART_BARS).map((b) => ({
+          time: Math.floor(b.t / 1000),
+          open: b.o,
+          high: b.h,
+          low: b.l,
+          close: b.c,
+        }));
+        series.setData(bars);
+        for (const lv of drawnLevels || []) {
+          const st = lwcLevelStyle(lv.kind);
+          series.createPriceLine({
+            price: lv.price,
+            color: st.color,
+            lineWidth: st.lineWidth,
+            lineStyle: st.lineStyle,
+            axisLabelVisible: true,
+            title: lv.tag,
+          });
+        }
+        chart.timeScale().fitContent();
+        const ohlcEl = root.querySelector("#v200HomeLwcOhlc");
+        const setOhlc = (bar) => {
+          if (!ohlcEl || !bar) return;
+          ohlcEl.textContent = "O " + fmtPx(bar.open) + " · H " + fmtPx(bar.high) + " · B " + fmtPx(bar.low) + " · C " + fmtPx(bar.close);
+        };
+        if (bars.length) setOhlc(bars[bars.length - 1]);
+        chart.subscribeCrosshairMove((param) => {
+          if (!param || !param.seriesData) return;
+          const bar = param.seriesData.get(series);
+          if (bar) setOhlc(bar);
+        });
+        if (typeof ResizeObserver !== "undefined") {
+          lwcRo = new ResizeObserver(() => {
+            if (!lwcChart || !host.isConnected) return;
+            const w = host.clientWidth;
+            const h = host.clientHeight;
+            if (w > 40 && h > 40) lwcChart.resize(w, h);
+          });
+          lwcRo.observe(host);
+        }
+        lwcChart = chart;
+        lwcSeries = series;
+        lwcKey = S.instId + "|" + S.tf;
+        return true;
+      } catch (_) {
+        destroyLwc();
+        return false;
+      }
+    }
+
+    function scheduleWorkerSr(ck, srC, live, tf) {
+      const wk = getWorker();
+      if (!wk || !srC || srC.length < 8) return;
+      const lastT = srC[srC.length - 1].t;
+      const sig = ck + "|" + lastT + "|" + (live ? Math.round(live * 100) : 0);
+      if (D.srCache[ck] && D.srCache[ck].sig === sig) return;
+      wk.getSharedClient().compute("sr", { candles: srC, price: live, tf }).then((res) => {
+        if (res && res.ok && res.result) {
+          D.srCache[ck] = { sig, value: res.result };
+        }
+      }).catch(() => {});
+    }
+
     function rightHtml() {
       const lt = L();
       const a = api.WATCHLIST.find((x) => x.instId === S.instId) || { symbol: S.instId.split("-")[0], name: S.instId };
@@ -363,7 +498,10 @@
       const live = t ? t.last : null;
       const candles = D.candles[S.instId + "|" + S.tf] || [];
       const srC = D.srCandles[S.instId + "|" + S.tf] || [];
-      const sr = lt ? lt.computeSupportResistance(srC, live, S.tf) : null;
+      const ckSr = S.instId + "|" + S.tf;
+      scheduleWorkerSr(ckSr, srC, live, S.tf);
+      const cachedSr = D.srCache[ckSr] ? D.srCache[ckSr].value : null;
+      const sr = cachedSr || (lt ? lt.computeSupportResistance(srC, live, S.tf) : null);
       const s = selection();
       const trade = s.sel && s.sel.instId === S.instId ? s.sel : (s.journal.find((p) => p.instId === S.instId) || null);
       const levels = api.buildChartLevels(sr, trade, live);
@@ -378,7 +516,11 @@
       const geo = chartGeometry(candles, levels);
       const drawn = geo.ok ? geo.levels : [];
       for (const it of api.buildLegendItems(sr, trade, drawn, geo.ok ? geo.hiddenLevels : 0)) legend.push('<span' + (it.cls === "hidden" ? ' class="v190h-legend-hidden"' : "") + '><i class="' + esc(it.cls) + '"></i>' + esc(it.text) + '</span>');
-      const chart = '<div class="v190h-chart">' + chartSvg(geo, live) + '</div>' +
+      const useLwc = canUseLwc() && candles.length >= 2;
+      const chartInner = useLwc
+        ? '<div class="v200-lwc-wrap"><div class="v200-lwc-ohlc"><span id="v200HomeLwcOhlc">Survoler le graphique pour lire O · H · B · C</span><span>Lightweight Charts 5.4 · Zoom &amp; survol</span></div><div id="v200HomeLwcCanvas" class="v200-lwc-canvas" role="img" aria-label="Graphique bougies interactif ' + esc(S.instId) + ' ' + esc(S.tf) + '"></div></div>'
+        : chartSvg(geo, live);
+      const chart = '<div class="v190h-chart">' + chartInner + '</div>' +
         '<div class="v190h-legend">' + legend.join("") + tradeNote + (sr && !sr.ok ? '<span>' + esc(sr.message) + '</span>' : "") + '</div>';
       const bar = '<div class="v190h-analyse"><div class="v190h-analyse-title"><strong>Analyser avant d\'agir</strong><small>Outils descriptifs PRISM · 0 signal · 0 ordre</small></div>' +
         '<div class="v190h-subviews" role="tablist" aria-label="Sous-vues Analyser avant d\'agir">' + api.SUBVIEWS.map((v) => '<button type="button" class="v190h-sub' + (v.id === "apercu" ? " active" : "") + '" data-v190h-sub="' + v.id + '">' + esc(v.label) + '</button>').join("") + '</div></div>';
@@ -390,6 +532,26 @@
       if (!root) return;
       root.innerHTML = '<div class="v190h-left">' + tradesHtml() + watchlistHtml() + '</div><div class="v190h-right">' + rightHtml() + '</div>';
       bind(root);
+      const ck = S.instId + "|" + S.tf;
+      const candles = D.candles[ck] || [];
+      if (canUseLwc() && candles.length >= 2) {
+        const lt = L();
+        const t = D.tickers[S.instId];
+        const live = t ? t.last : null;
+        const srC = D.srCandles[ck] || [];
+        const sr = (D.srCache[ck] && D.srCache[ck].value) || (lt ? lt.computeSupportResistance(srC, live, S.tf) : null);
+        const s = selection();
+        const trade = s.sel && s.sel.instId === S.instId ? s.sel : (s.journal.find((p) => p.instId === S.instId) || null);
+        const levels = api.buildChartLevels(sr, trade, live);
+        const geo = chartGeometry(candles, levels);
+        const mounted = mountLwcHomeChart(root, candles, geo.ok ? geo.levels : []);
+        if (!mounted) {
+          const box = root.querySelector(".v190h-chart");
+          if (box) box.innerHTML = chartSvg(geo, live);
+        }
+      } else {
+        destroyLwc();
+      }
     }
 
     function goSub(id) {
@@ -413,7 +575,7 @@
         S.instId = id; save();
         const lt = L();
         if (lt && typeof lt.selectAsset === "function") lt.selectAsset(id);
-        render(); refresh(true);
+        syncWsCandleSub(); render(); refresh(true);
       }));
       root.querySelectorAll("[data-v190h-trade]").forEach((b) => b.addEventListener("click", () => {
         const lt = L();
@@ -433,7 +595,7 @@
         const el = document.getElementById("v190LiveTrade");
         if (el) setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
       });
-      root.querySelectorAll("[data-v190h-tf]").forEach((b) => b.addEventListener("click", () => { S.tf = api.normalizeTf(b.dataset.v190hTf); save(); render(); refresh(true); }));
+      root.querySelectorAll("[data-v190h-tf]").forEach((b) => b.addEventListener("click", () => { S.tf = api.normalizeTf(b.dataset.v190hTf); save(); syncWsCandleSub(); render(); refresh(true); }));
       const fold = root.querySelector("[data-v190h-fold]");
       if (fold) fold.addEventListener("click", () => { S.wlOpen = !S.wlOpen; save(); render(); });
       root.querySelectorAll("[data-v190h-sub]").forEach((b) => b.addEventListener("click", () => goSub(b.dataset.v190hSub)));
@@ -455,12 +617,104 @@
       scheduled = true;
       requestAnimationFrame(() => { scheduled = false; ensure(); });
     }
+    function syncWsCandleSub() {
+      const ws = getWs();
+      if (!ws) return;
+      if (unsubWsCandle) { try { unsubWsCandle(); } catch (_) {} unsubWsCandle = null; }
+      const mgr = ws.getSharedManager();
+      const targetInst = S.instId;
+      const targetTf = S.tf;
+      unsubWsCandle = mgr.subscribeCandle(targetInst, targetTf, (ev, receivedAt) => {
+        if (!ev || ev.instId !== S.instId || ev.tf !== S.tf || !ev.candle) return;
+        const ck = S.instId + "|" + S.tf;
+        const arr = D.candles[ck];
+        if (arr && arr.length) {
+          const last = arr[arr.length - 1];
+          if (ev.candle.t === last.t) arr[arr.length - 1] = ev.candle;
+          else if (ev.candle.t > last.t) {
+            arr.push(ev.candle);
+            if (arr.length > 220) arr.shift();
+          }
+          D.candlesAt[ck] = receivedAt;
+          D.candlesFail[ck] = false;
+          if (lwcSeries && lwcKey === ck) {
+            try {
+              lwcSeries.update({
+                time: Math.floor(ev.candle.t / 1000),
+                open: ev.candle.o,
+                high: ev.candle.h,
+                low: ev.candle.l,
+                close: ev.candle.c,
+              });
+            } catch (_) {}
+          }
+        }
+      });
+    }
+
+    function initHomeWs() {
+      const ws = getWs();
+      if (!ws) return;
+      const mgr = ws.getSharedManager();
+      const ids = api.WATCHLIST.map((a) => a.instId);
+      unsubWsStatus = mgr.onStatus((st) => {
+        const prev = D.wsState;
+        D.wsState = st.status;
+        if (prev !== st.status) {
+          const root = document.getElementById("v190Home");
+          if (root) {
+            root.querySelectorAll("[data-v200-flux]").forEach((el) => {
+              el.className = "v200-flux-pill " + st.status;
+              el.setAttribute("data-v200-flux", st.status);
+              el.textContent = st.label;
+            });
+          }
+          if (st.status === "rest") refresh(true);
+          if (st.status === "offline") render();
+        }
+      });
+      unsubWsTickers = mgr.subscribeTickers(ids, (ticker, receivedAt) => {
+        D.tickers[ticker.instId] = ticker;
+        D.tickersAt = receivedAt;
+        D.tickersFail = false;
+        D.error = null;
+        if (!wsRenderTimer) {
+          wsRenderTimer = setTimeout(() => {
+            wsRenderTimer = null;
+            const root = document.getElementById("v190Home");
+            if (!root) return;
+            const activeT = D.tickers[S.instId];
+            if (activeT) {
+              const pxEl = root.querySelector(".v190h-head-px strong");
+              if (pxEl) pxEl.textContent = fmtPx(activeT.last);
+            }
+            root.querySelectorAll("[data-v190h-asset]").forEach((btn) => {
+              const t = D.tickers[btn.dataset.v190hAsset];
+              if (!t) return;
+              const strong = btn.querySelector(".v190h-wl-px strong");
+              const small = btn.querySelector(".v190h-wl-px small");
+              if (strong) strong.textContent = fmtPx(t.last);
+              if (small) { small.textContent = api.fmtSignedPct(t.changePct); small.className = chgCls(t.changePct); }
+            });
+          }, 400);
+        }
+      });
+      syncWsCandleSub();
+    }
+
     function boot() {
       ensure();
+      initHomeWs();
       new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
       window.addEventListener("prism:positions-updated", () => setTimeout(render, 0));
       window.addEventListener("prism:journal-updated", () => setTimeout(render, 0));
-      setInterval(() => { if (!document.hidden) refresh(true); }, 30000);
+      // Theme switch observer to re-theme LWC chart cleanly
+      if (typeof document !== "undefined" && document.documentElement) {
+        new MutationObserver(() => { if (lwcChart) render(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+      }
+      setInterval(() => {
+        if (!document.hidden && D.wsState !== "live") refresh(true);
+      }, 30000);
     }
     Object.assign(api, { ensure, refresh, render });
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(boot, 0));
