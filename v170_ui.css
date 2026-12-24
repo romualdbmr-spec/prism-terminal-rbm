@@ -884,3 +884,31 @@ body.v170-active {
     padding: 0 12px !important;
   }
 }
+
+/* v1.7.5 — modules pédagogiques */
+.v175-block { margin-top: 18px; }
+.v175-demo-strip { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 10px 14px; border-radius: 10px; background: var(--v17-surface-2); border: 1px solid var(--v17-border); font-size: 13.5px; color: var(--v17-muted); margin-bottom: 12px; align-items: center; }
+.v175-demo-strip strong { color: var(--v17-text); }
+.v175-scenarios { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
+.v175-slider-lbl { display: block; font-size: 13.5px; color: var(--v17-muted); margin-bottom: 4px; }
+.v175-live { margin: 8px 0 14px; font-size: 14px; }
+.v175-stories { margin-top: 6px; }
+.v175-story { background: var(--v17-surface-2); border: 1px solid var(--v17-border); border-radius: 10px; padding: 12px; }
+.v175-story-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.v175-svg { width: 100%; height: auto; display: block; }
+.v175-svg-lbl { fill: #E2E8F0; font-size: 12px; font-weight: 700; }
+.v175-svg-sub { fill: #94A3B8; font-size: 10.5px; }
+.v175-story-kpis { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 13.5px; color: var(--v17-muted); margin-top: 6px; align-items: center; }
+.v175-story-kpis strong { color: var(--v17-text); }
+.v175-lesson { margin: 14px 0 0; }
+.v175-night-row, .v175-fee-row { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; justify-content: space-between; font-size: 13.5px; color: var(--v17-muted); }
+.v175-fee-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.v175-fomo-list { display: flex; flex-direction: column; gap: 8px; }
+.v175-check { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--v17-border); background: var(--v17-surface-2); cursor: pointer; font-size: 14.5px; }
+.v175-check input { width: 22px; height: 22px; accent-color: #38BDF8; flex-shrink: 0; }
+.v175-fomo-summary { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--v17-muted); }
+.v175-fomo-summary ul { margin: 4px 0 0 18px; padding: 0; }
+.v175-card-preview img { width: 100%; max-width: 900px; height: auto; border-radius: 10px; border: 1px solid var(--v17-border); margin-top: 8px; }
+a.v170-btn[hidden] { display: none !important; }
+a.v170-btn { text-decoration: none; }
+@media (max-width: 820px) { .v175-fee-grid { grid-template-columns: 1fr; } }

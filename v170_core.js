@@ -93,7 +93,7 @@
       label: "Intraday (15m–1H)",
       shortLabel: "Intraday",
       horizons: "15m · 1H",
-      focusNote: "Vue Intraday : Indice de Pression, ATR% 15m, Ratio de Kaufman (calme vs haché), profil horaire 24h Paris et coût A/R.",
+      focusNote: "Vue Intraday : Indice de Pression, ATR% 15m, Ratio de Kaufman croisé avec l'amplitude ATR%, profil horaire 24h Paris et coût A/R.",
       costLabel: "Coût aller-retour estimé : 0,06 %/côté (0,12 % A/R) + glissement (impact direct en intraday)",
       highlightTfs: ["15m", "1H"],
       hidePerpNoise: false,
@@ -109,13 +109,13 @@
       label: "Scalping (court terme)",
       shortLabel: "Scalping",
       horizons: "15m · Micro",
-      focusNote: "Vue Scalping : micro-volatilité 15m, coût réel A/R (spread + frais 0,12 % + glissement), Ratio de Kaufman et rappel factuel des frais cumulés.",
-      costLabel: "Coût réel A/R : spread + frais 0,12 % A/R + glissement (rappel factuel : 10 A/R ≈ 1,20 % hors spread/glissement)",
+      focusNote: "Vue Scalping : micro-volatilité 15m, coût estimé A/R (spread + frais 0,12 % + glissement), Ratio de Kaufman et rappel factuel des frais cumulés.",
+      costLabel: "Coût estimé A/R : spread + frais 0,12 % A/R + glissement (rappel factuel : 10 A/R ≈ 1,20 % hors spread/glissement)",
       highlightTfs: ["15m"],
       hidePerpNoise: false,
       defaultAtrTf: "15m",
       guideLines: [
-        "1. Sur très court terme, comparez l'ATR% 15m au coût réel d'un aller-retour (spread + 0,12 % de frais + glissement).",
+        "1. Sur très court terme, comparez l'ATR% 15m au coût estimé d'un aller-retour (spread + 0,12 % de frais + glissement).",
         "2. Observez le Ratio de Kaufman : un marché haché (< 25 %) multiplie les faux mouvements et l'usure par les frais.",
         "3. Rappel factuel (0 incitation au surtrading) : 10 allers-retours représentent déjà ~1,20 % de frais bruts avant même le spread et le glissement.",
       ],
@@ -380,6 +380,26 @@
     return { stdPct, rangePct, label, lookbackBars: p };
   }
 
+
+  /**
+   * Lecture 2D du Ratio de Kaufman × amplitude ATR% (4 cases descriptives, 0 signal).
+   * Le Kaufman mesure l'efficacité du trajet, pas son amplitude : on le croise donc avec l'ATR%.
+   */
+  function classifyKaufmanAmplitude(kaufmanPct, atrPct, amplitudeThreshold) {
+    const k = toNum(kaufmanPct);
+    const a = toNum(atrPct);
+    const thr = toNum(amplitudeThreshold) === null ? 0.6 : Number(amplitudeThreshold);
+    if (k === null || a === null) return { label: "Indisponible", direct: null, ample: null, threshold: thr };
+    const direct = k >= 50;
+    const ample = a >= thr;
+    let label;
+    if (direct && !ample) label = "Progression régulière et limitée";
+    else if (direct && ample) label = "Mouvement ample et direct";
+    else if (!direct && !ample) label = "Oscillations limitées";
+    else label = "Agitation importante";
+    return { label, direct, ample, threshold: thr };
+  }
+
   /**
    * Efficacité du mouvement — Ratio de Kaufman (0–100 %) sur N barres (défaut 20).
    * Formule : |Clôture_t − Clôture_{t-N}| / Σ|Clôture_i − Clôture_{i-1}|
@@ -598,6 +618,7 @@
     const relVol15 = computeRelativeVolume(c15, 20);
     const disp15 = computeDispersion(c15, 20);
     const kaufman = computeKaufmanEfficiency(c15.length >= 21 ? c15 : c1h, 20);
+    kaufman.reading2D = classifyKaufmanAmplitude(kaufman.pct, atr15.atrPct !== null ? atr15.atrPct : atr4h.atrPct);
     const rangePositions = computeRangePositions(c1d);
     const comp15 = computeCompressionScore(c15);
     const comp1h = computeCompressionScore(c1h);
@@ -883,6 +904,234 @@
     };
   }
 
+  // =========================================================================
+  // v1.7.5 — 5 briques : « Sous la bougie », « Crash-Test de la Nuit »,
+  // « Check-list Anti-FOMO », « Compteur Caché de Frais & Bruit », carte « État observé du marché »
+  // 100 % descriptif / pédagogique, 0 signal, 0 conseil.
+  // =========================================================================
+
+  const SOUS_LA_BOUGIE_DEMO = Object.freeze({
+    badge: "Exemple pédagogique",
+    capitalEur: 10000,
+    btcEur: 3000,
+    ethEur: 2000,
+    cashEur: 5000,
+    personalLimitEur: 180,
+    btcOhlc: Object.freeze({ open: 100, high: 101.5, low: 96, close: 100 }),
+    ethOhlc: Object.freeze({ open: 100, high: 101.5, low: 94, close: 100 }),
+    btcLowMinute: 15,
+    maxOffsetMin: 40,
+    message: "Deux bougies identiques peuvent cacher un risque du simple au double.",
+  });
+
+  function interpPath(anchors, n) {
+    const pts = [];
+    for (let m = 0; m < n; m++) {
+      let seg = 0;
+      while (seg < anchors.length - 2 && m > anchors[seg + 1][0]) seg++;
+      const [t0, v0] = anchors[seg];
+      const [t1, v1] = anchors[seg + 1];
+      const r = t1 === t0 ? 0 : Math.max(0, Math.min(1, (m - t0) / (t1 - t0)));
+      pts.push(v0 + (v1 - v0) * r);
+    }
+    return pts;
+  }
+
+  function ohlcOfPath(path) {
+    return { open: path[0], high: Math.max.apply(null, path), low: Math.min.apply(null, path), close: path[path.length - 1] };
+  }
+
+  /**
+   * « Sous la bougie » : deux histoires intra-bougie, mêmes bougies horaires BTC et ETH (O = C = 100),
+   * seul le décalage temporel entre les creux BTC et ETH change.
+   */
+  function buildSousLaBougie(offsetMin) {
+    const d = SOUS_LA_BOUGIE_DEMO;
+    const off = Math.round(clamp(toNum(offsetMin) === null ? 0 : Number(offsetMin), 0, d.maxOffsetMin));
+    const n = 60;
+    const lb = d.btcLowMinute;
+    const le = lb + off;
+    const btcHighMin = lb + 22;
+    const ethHighMin = Math.max(3, le - 10) === le ? 3 : Math.max(3, le - 10);
+    const btc = interpPath([[0, 100], [lb, 96], [btcHighMin, 101.5], [59, 100]], n);
+    const ethAnchors = ethHighMin < le
+      ? [[0, 100], [ethHighMin, 101.5], [le, 94], [59, 100]]
+      : [[0, 100], [le, 94], [Math.min(58, le + 12), 101.5], [59, 100]];
+    const eth = interpPath(ethAnchors, n);
+
+    const pnl = [];
+    let worst = 0;
+    let worstMinute = 0;
+    for (let m = 0; m < n; m++) {
+      const v = d.btcEur * (btc[m] / 100 - 1) + d.ethEur * (eth[m] / 100 - 1);
+      pnl.push(v);
+      if (-v > worst) { worst = -v; worstMinute = m; }
+    }
+    const maxLatentLossEur = Math.round(worst);
+    return {
+      offsetMin: off,
+      minutes: n,
+      btcPath: btc,
+      ethPath: eth,
+      pnlPath: pnl,
+      btcOhlc: ohlcOfPath(btc),
+      ethOhlc: ohlcOfPath(eth),
+      btcLowMinute: lb,
+      ethLowMinute: le,
+      closePnlEur: Math.round(pnl[n - 1]),
+      maxLatentLossEur,
+      worstMinute,
+      personalLimitEur: d.personalLimitEur,
+      limitExceeded: maxLatentLossEur > d.personalLimitEur,
+      limitLabel: maxLatentLossEur > d.personalLimitEur ? "Limite personnelle dépassée" : "Limite personnelle respectée",
+    };
+  }
+
+  const NIGHT_SHOCKS = Object.freeze([-35, -20, -10, -5, 5, 10, 20]);
+  const MAINT_MARGIN_RATE = 0.005;
+
+  /**
+   * « Crash-Test de la Nuit » : choc symétrique appliqué au portefeuille fourni (positions locales ou exemple Lucas).
+   * Dès que le seuil de maintenance (prix de liquidation) est franchi, le calcul de cette position est interrompu
+   * (perte plafonnée à la marge, pas d'extrapolation au-delà).
+   */
+  function simulateNightCrashTest(positionsInput, shockPctInput, opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const prices = options.pricesByInst && typeof options.pricesByInst === "object" ? options.pricesByInst : {};
+    const shock = toNum(shockPctInput) === null ? 0 : clamp(Number(shockPctInput), -90, 90);
+    const list = [];
+    if (positionsInput && typeof positionsInput === "object") {
+      const entries = Array.isArray(positionsInput) ? positionsInput.map((p) => [p && p.instId, p]) : Object.entries(positionsInput);
+      for (const [id, raw] of entries) {
+        if (!raw || typeof raw !== "object") continue;
+        const entry = toNum(raw.entry);
+        if (entry === null || entry <= 0) continue;
+        const margin = toNum(raw.margin);
+        const lev = toNum(raw.leverage) !== null ? Math.max(1, Number(raw.leverage)) : 1;
+        list.push({
+          instId: String(id || raw.instId || "").toUpperCase(),
+          side: String(raw.side || "LONG").toUpperCase() === "SHORT" ? "SHORT" : "LONG",
+          entry, margin, leverage: lev,
+          size: margin !== null ? margin * lev : toNum(raw.sizeUsdc),
+          stop: toNum(raw.stop),
+          liq: toNum(raw.liq),
+          isDemo: Boolean(raw.isDemo),
+        });
+      }
+    }
+    let total = 0;
+    let interrupted = 0;
+    let stopped = 0;
+    const items = list.map((p) => {
+      const live = toNum(prices[p.instId]);
+      const base = live !== null && live > 0 ? live : p.entry;
+      const shocked = Math.max(0, base * (1 + shock / 100));
+      const adverseDown = p.side === "LONG";
+      let liqPx = p.liq;
+      if (liqPx === null && p.margin !== null && p.size) {
+        const frac = Math.max(0, 1 / p.leverage - MAINT_MARGIN_RATE);
+        liqPx = adverseDown ? p.entry * (1 - frac) : p.entry * (1 + frac);
+      }
+      const liqHit = liqPx !== null && (adverseDown ? shocked <= liqPx : shocked >= liqPx);
+      const stopHit = !liqHit && p.stop !== null && (adverseDown ? shocked <= p.stop : shocked >= p.stop);
+      let pnl = null;
+      let status = "En cours";
+      let code = "open";
+      if (liqHit) {
+        pnl = p.margin !== null ? -p.margin : (p.size !== null ? -p.size : null);
+        status = "Seuil de maintenance franchi — calcul interrompu";
+        code = "interrupted";
+        interrupted++;
+      } else if (stopHit) {
+        const px = p.stop;
+        pnl = p.size !== null ? ((adverseDown ? px - p.entry : p.entry - px) / p.entry) * p.size : null;
+        status = "Stop touché";
+        code = "stopped";
+        stopped++;
+      } else if (p.size !== null) {
+        pnl = ((adverseDown ? shocked - p.entry : p.entry - shocked) / p.entry) * p.size;
+        if (p.margin !== null && pnl < -p.margin) pnl = -p.margin;
+      }
+      if (pnl !== null) total += pnl;
+      const distStopPct = p.stop !== null && shocked > 0 ? (Math.abs(shocked - p.stop) / shocked) * 100 : null;
+      const distLiqPct = liqPx !== null && shocked > 0 ? (Math.abs(shocked - liqPx) / shocked) * 100 : null;
+      const stopCrossed = p.stop !== null && (adverseDown ? shocked <= p.stop : shocked >= p.stop);
+      return {
+        instId: p.instId, side: p.side, basePrice: base, shockedPrice: shocked,
+        stop: p.stop, liq: liqPx, distStopPct, distLiqPct, stopCrossed,
+        pnl, status, code, isDemo: p.isDemo,
+      };
+    });
+    return {
+      shockPct: shock,
+      count: items.length,
+      items,
+      totalPnl: total,
+      interruptedCount: interrupted,
+      stoppedCount: stopped,
+      badge: "Simulation locale",
+    };
+  }
+
+  const ANTI_FOMO_ITEMS = Object.freeze([
+    { id: "risk", label: "Risque max en € sous mon plafond personnel" },
+    { id: "stop", label: "Stop-loss défini avant d'entrer" },
+    { id: "macro", label: "Vérification d'annonce macro ou grosse échéance d'options dans les 24 h" },
+    { id: "style", label: "Cohérent avec mon style / horizon choisi" },
+  ]);
+
+  function summarizeAntiFomo(checked) {
+    const c = checked && typeof checked === "object" ? checked : {};
+    const missing = ANTI_FOMO_ITEMS.filter((it) => !c[it.id]);
+    const done = ANTI_FOMO_ITEMS.length - missing.length;
+    return {
+      done,
+      total: ANTI_FOMO_ITEMS.length,
+      complete: missing.length === 0,
+      summary: missing.length === 0 ? "4/4 vérifié" : done + "/4 vérifié — points restant à vérifier : " + missing.length,
+      missing: missing.map((m) => m.label),
+    };
+  }
+
+  /**
+   * « Compteur Caché de Frais & Bruit » : coût cumulé des allers-retours sur 1 mois (52/12 semaines) et 1 an (52 semaines).
+   */
+  function computeHiddenFeeCounter(params) {
+    const p = params || {};
+    const rt = Math.max(0, toNum(p.roundTripsPerWeek) || 0);
+    const size = Math.max(0, toNum(p.avgSizeUsdc) || 0);
+    const feePct = Math.max(0, toNum(p.feeRoundTripPct) === null ? 0.12 : Number(p.feeRoundTripPct));
+    const extraPct = Math.max(0, toNum(p.extraPct) || 0);
+    const capital = toNum(p.capitalUsdc);
+    const perRtFees = size * feePct / 100;
+    const perRtExtra = size * extraPct / 100;
+    const mk = (weeks) => {
+      const n = rt * weeks;
+      const fees = n * perRtFees;
+      const extra = n * perRtExtra;
+      const total = fees + extra;
+      return {
+        roundTrips: n,
+        feesUsdc: fees,
+        extraUsdc: extra,
+        totalUsdc: total,
+        pctOfCapital: capital !== null && capital > 0 ? (total / capital) * 100 : null,
+      };
+    };
+    return {
+      roundTripsPerWeek: rt,
+      avgSizeUsdc: size,
+      feeRoundTripPct: feePct,
+      extraPct,
+      capitalUsdc: capital,
+      month: mk(52 / 12),
+      year: mk(52),
+    };
+  }
+
+  const MARKET_CARD_TITLE = "État observé du marché — PRISM";
+  const MARKET_CARD_FOOTER = "Informatif et éducatif — 0 signal • 0 conseil en investissement — Non affilié à OKX";
+
   return {
     VERSION,
     SIGNATURE,
@@ -902,6 +1151,7 @@
     computeRelativeVolume,
     computeDispersion,
     computeKaufmanEfficiency,
+    classifyKaufmanAmplitude,
     computeRangePositions,
     computeCompressionScore,
     computeVolatilityRegime,
@@ -910,6 +1160,19 @@
     buildMultiTfHeatmap,
     getLucasDemoPositions,
     getLucasDemoJournal,
-    getFallbackMarketSnapshot,
+    getFallbackMarketSnapshot: function () {
+      const snap = getFallbackMarketSnapshot();
+      Object.values(snap.assets).forEach((a) => { if (a.kaufman) a.kaufman.reading2D = classifyKaufmanAmplitude(a.kaufman.pct, a.atr15m ? a.atr15m.atrPct : null); });
+      return snap;
+    },
+    SOUS_LA_BOUGIE_DEMO,
+    NIGHT_SHOCKS,
+    ANTI_FOMO_ITEMS,
+    MARKET_CARD_TITLE,
+    MARKET_CARD_FOOTER,
+    buildSousLaBougie,
+    simulateNightCrashTest,
+    summarizeAntiFomo,
+    computeHiddenFeeCounter,
   };
 });

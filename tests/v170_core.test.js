@@ -123,3 +123,65 @@ test("Style / Horizon expose les 5 profils descriptifs (dca, spot, swing, intrad
   assert.equal(core.TRADING_STYLES.spot.hidePerpNoise, true);
   assert.equal(core.TRADING_STYLES.swing.hidePerpNoise, false);
 });
+
+test("Sous la bougie : bougies 1H identiques, clôture 0 €, perte latente 240 € vs 120 €", () => {
+  const a = core.buildSousLaBougie(0);
+  const b = core.buildSousLaBougie(16);
+  assert.deepEqual(a.btcOhlc, b.btcOhlc);
+  assert.deepEqual(a.ethOhlc, b.ethOhlc);
+  assert.equal(a.closePnlEur, 0);
+  assert.equal(b.closePnlEur, 0);
+  assert.equal(a.maxLatentLossEur, 240);
+  assert.equal(b.maxLatentLossEur, 120);
+  assert.equal(a.limitExceeded, true);
+  assert.equal(b.limitExceeded, false);
+  assert.equal(core.SOUS_LA_BOUGIE_DEMO.badge, "Exemple pédagogique");
+});
+
+test("Crash-Test de la Nuit : chocs symétriques et interruption au seuil de maintenance", () => {
+  assert.deepEqual(core.NIGHT_SHOCKS, [-35, -20, -10, -5, 5, 10, 20]);
+  const pos = { "X-USDT-SWAP": { side: "LONG", entry: 100, margin: 100, leverage: 5, liq: 80.5 } };
+  const r = core.simulateNightCrashTest(pos, -35);
+  assert.equal(r.items[0].code, "interrupted");
+  assert.equal(r.items[0].pnl, -100);
+  assert.equal(r.badge, "Simulation locale");
+  const up = core.simulateNightCrashTest(core.getLucasDemoPositions(), 10);
+  assert.equal(up.count, 3);
+});
+
+test("Check-list Anti-FOMO : 4 points, récapitulatif calme", () => {
+  assert.equal(core.ANTI_FOMO_ITEMS.length, 4);
+  assert.equal(core.summarizeAntiFomo({ risk: true, stop: true, macro: true, style: true }).summary, "4/4 vérifié");
+  const s = core.summarizeAntiFomo({ risk: true });
+  assert.equal(s.done, 1);
+  assert.equal(s.missing.length, 3);
+});
+
+test("Compteur Caché de Frais : 1 mois et 1 an", () => {
+  const r = core.computeHiddenFeeCounter({ roundTripsPerWeek: 10, avgSizeUsdc: 1000, feeRoundTripPct: 0.12, capitalUsdc: 10000 });
+  assert.ok(Math.abs(r.year.feesUsdc - 624) < 1e-9);
+  assert.ok(Math.abs(r.month.feesUsdc - 52) < 1e-9);
+  assert.ok(Math.abs(r.year.pctOfCapital - 6.24) < 1e-9);
+});
+
+test("Kaufman 2D : 4 libellés croisés avec l'amplitude ATR%", () => {
+  assert.equal(core.classifyKaufmanAmplitude(70, 0.3).label, "Progression régulière et limitée");
+  assert.equal(core.classifyKaufmanAmplitude(70, 1.0).label, "Mouvement ample et direct");
+  assert.equal(core.classifyKaufmanAmplitude(20, 0.3).label, "Oscillations limitées");
+  assert.equal(core.classifyKaufmanAmplitude(20, 1.0).label, "Agitation importante");
+});
+
+test("Vocabulaire et carte : « coût estimé d'aller-retour », titre « État observé du marché — PRISM »", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  for (const f of ["v170_core.js", "v170_ui.js", "v175_modules.js", "index.html"]) {
+    const txt = fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+    assert.equal(/coût réel/i.test(txt), false, "« coût réel » dans " + f);
+    assert.equal(/github\.io/i.test(txt), false, "github.io dans " + f);
+    assert.equal(/\b(Victor|Paul|Inès|Aurèle|Astra)\b/.test(txt), false, "nom interne dans " + f);
+  }
+  assert.equal(core.MARKET_CARD_TITLE, "État observé du marché — PRISM");
+  assert.equal(core.MARKET_CARD_FOOTER, "Informatif et éducatif — 0 signal • 0 conseil en investissement — Non affilié à OKX");
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  assert.ok(html.includes("v175_modules.js"));
+});

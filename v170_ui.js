@@ -534,7 +534,7 @@
       '    <div class="v170-card-head"><h2 class="v170-card-title">' + esc(exp.pressure.title) + '</h2><button type="button" class="v170-help-btn' + (state.openHelps.pressure ? " open" : "") + '" data-v170-help="pressure" aria-label="Explication Indice de Pression">?</button></div>',
       '    <p class="v170-card-short">' + esc(exp.pressure.short) + '</p>',
       '    <div class="v170-kpi-val">' + (m && m.pressure && m.pressure.score !== null ? m.pressure.score + '<span style="font-size:15px;color:var(--v17-muted);"> / 100</span>' : "—") + '</div>',
-      '    <div class="v170-tag-row"><span class="v170-badge ' + esc(m && m.pressure ? m.pressure.tone : "neutral") + '">' + esc(m && m.pressure ? m.pressure.label : "—") + '</span><span class="v170-badge neutral">Calcul local</span></div>',
+      '    <div class="v170-tag-row"><span class="v170-badge ' + "neutral" + '">' + esc(m && m.pressure ? m.pressure.label : "—") + '</span><span class="v170-badge neutral">Calcul local</span></div>',
       renderHelpBox("pressure"),
       '  </div>',
 
@@ -570,7 +570,7 @@
       '    <p class="v170-card-short">' + esc(exp.kaufman.short) + '</p>',
       '    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px;">',
       '      <span class="v170-kpi-val">' + (m && m.kaufman && m.kaufman.pct !== null ? m.kaufman.pct + " %" : "—") + '</span>',
-      '      <span class="v170-badge ' + esc(m && m.kaufman ? m.kaufman.tone : "neutral") + '">' + esc(m && m.kaufman ? m.kaufman.label : "—") + '</span>',
+      '      <span class="v170-badge ' + esc(m && m.kaufman ? m.kaufman.tone : "neutral") + '">' + esc(m && m.kaufman ? ((m.kaufman.reading2D && m.kaufman.reading2D.label) || m.kaufman.label) : "—") + '</span>',
       '    </div>',
       '    <div class="v170-bar-track"><div class="v170-bar-fill" style="width:' + (m && m.kaufman && m.kaufman.pct !== null ? m.kaufman.pct : 0) + '%;"></div></div>',
       '    <div class="v170-kpi-sub">0 % = marché très haché · 100 % = parcours régulier · historique sur 20 barres</div>',
@@ -950,7 +950,7 @@
       ].join("");
     }).join("");
 
-    const scoreColor = robustness.score >= 75 ? "var(--v17-ok)" : (robustness.score >= 50 ? "var(--v17-accent)" : (robustness.score >= 25 ? "var(--v17-warn)" : "var(--v17-danger)"));
+    const scoreColor = "var(--v17-accent)"; // couleur neutre (0 lecture type signal)
     const criteriaCards = robustness.criteria.map((c) => [
       '<div class="v170-pos-card" style="margin-bottom:0;">',
       '  <div style="display:flex;justify-content:space-between;font-weight:700;margin-bottom:4px;"><span>' + esc(c.label) + '</span><span>' + c.score + ' / ' + c.max + '</span></div>',
