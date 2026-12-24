@@ -434,7 +434,7 @@
       '<div class="v170-brand">',
       '  <img src="logo-prism.svg" alt="PRISM">',
       '  <div>',
-      '    <div class="v170-brand-title">PRISM Terminal <span class="v170-ver-pill">v1.7</span></div>',
+      '    <div class="v170-brand-title">PRISM Terminal <span class="v170-ver-pill">v1.8</span></div>',
       '    <div class="v170-brand-sub">Comprendre avant d\'agir · 0 VIP • 0 lien affilié • 0 signal</div>',
       '  </div>',
       '</div>',
@@ -1274,6 +1274,15 @@
     removePositionFromUi,
     migrateLegacyDemo,
     getPricesAndAtrForPositions,
+    // v1.8 : accès lecture seule pour les modules v180 (Seuil de Sommeil, Radar).
+    getMarketInfo180: function (instId) {
+      const m = getAssetMetrics(instId);
+      if (!m) return null;
+      return { price: m.price, atr15m: m.atr15m, atr4h: m.atr4h, isFallback: state.isFallback };
+    },
+    getCandlesByInstAndTf: function () {
+      return { isFallback: state.isFallback, candles: state.isFallback ? {} : state.candlesByInstAndTf };
+    },
     isDemoShown,
     readDisplayedPositionsMap,
     refreshMarketData,
