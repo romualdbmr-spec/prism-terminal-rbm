@@ -350,14 +350,22 @@ test("R1 audit v2.0 : 0 nom d'agent interne dans les fichiers client (HTML/JS/CS
 
 test("R2 audit v2.0 : cache-busting ?v=2.0.0 sur tous les scripts/CSS v2.0 et repli cache SW ignoreSearch", () => {
   const html = rd("index.html");
+  // Fichiers v2.0 non modifiés en v2.0.1 : restent en ?v=2.0.0
   for (const f of [
-    "vendor/lightweight-charts.standalone.production.js", "app.js", "v120.js", "v170_ui.js",
-    "v190_live_trade.js", "v190_home.js", "v200_ws.js", "v200_worker.js",
+    "vendor/lightweight-charts.standalone.production.js", "v120.js", "v170_ui.js", "v200_ws.js",
   ]) {
     const esc = f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     assert.match(html, new RegExp('<script src="' + esc + '\\?v=2\\.0\\.0"></script>'), f + " sans ?v=2.0.0");
   }
-  assert.match(html, /<link rel="stylesheet" href="v200_modern\.css\?v=2\.0\.0">/);
+  // R1 audit v2.0.1 : fichiers modifiés en v2.0.1, ?v=2.0.1 exigé (et plus aucun ?v=2.0.0)
+  for (const f of ["app.js", "v190_live_trade.js", "v190_home.js", "v200_worker.js"]) {
+    const esc = f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    assert.match(html, new RegExp('<script src="' + esc + '\\?v=2\\.0\\.1"></script>'), f + " sans ?v=2.0.1");
+  }
+  assert.match(html, /<link rel="stylesheet" href="v200_modern\.css\?v=2\.0\.1">/);
+  for (const f of ["app.js", "v190_live_trade.js", "v190_home.js", "v200_worker.js", "v200_modern.css"]) {
+    assert.equal(html.includes('"' + f + '?v=2.0.0"'), false, f + " encore chargé en ?v=2.0.0");
+  }
   // Aucun script local ne doit être chargé sans version
   const scripts = [...html.matchAll(/<script src="([^"?]+)(\?[^"]*)?"><\/script>/g)].filter((m) => !/^https?:/.test(m[1]));
   assert.ok(scripts.length >= 20);

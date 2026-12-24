@@ -5751,7 +5751,7 @@
       const map = getSavedPositions();
       const importedInstIds = [];
       let first = null;
-      const okTf = ["1m","5m","15m","1H","4H","1D","1W"];
+      const okTf = ["1m","3m","5m","10m","15m","1H","4H","1D","1W"];
       for (const p of data) {
         if (!p || typeof p.instId !== "string" || !/^[A-Z0-9_\-]{3,40}$/.test(p.instId)) continue;
         const entry = Number(p.entry);
