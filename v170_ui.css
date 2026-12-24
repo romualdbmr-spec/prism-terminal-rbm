@@ -1251,3 +1251,24 @@ html:not([data-theme="light"]) .v180-ok-line { background: rgba(16, 185, 129, 0.
   .v180-gauges, .v180-books { grid-template-columns: 1fr; }
   .v180-kpi strong { font-size: 16.5px; }
 }
+
+/* v1.8 — Sélecteur Style / Horizon sur mobile (iPhone 393 px) : les boutons
+   DCA, Spot, Swing, Intraday, Scalping passent à la ligne proprement ;
+   « Scalping » n'est jamais coupé ni masqué par un défilement horizontal. */
+@media (max-width: 640px) {
+  .v170-header-actions {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+  .v170-style-seg {
+    display: flex !important;
+    flex: 1 1 100% !important;
+    flex-wrap: wrap !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    overflow-x: visible !important;
+    row-gap: 4px !important;
+  }
+}
