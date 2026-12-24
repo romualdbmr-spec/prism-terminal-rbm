@@ -312,3 +312,127 @@ test("Palette v1.7.6 préservée : vert émeraude et badges neutres intacts", ()
   assert.ok(v180.length > 100);
   assert.equal(/\.v170-hm-cell|compression|expansion/i.test(v180), false);
 });
+
+// ---------------------------------------------------------------- Audit risques v01 : R1, O1, O2, O4
+test("R1 Seuil de Sommeil : sonde perte 5 000 / ATR 0,05 % / 1× ATR → taille ≈ 2 941 176 USDC, levier effectif > 1×", () => {
+  const r = m.computeSleepThreshold({ maxLossUsdc: 5000, capitalUsdc: 1000, price: 50000, atrPct: 0.05, atrMultiple: 1, leverage: 1 });
+  assert.equal(r.ok, true);
+  near(r.maxNotionalUsdc, 5000 / (0.0005 + 0.0012), 1e-6);
+  assert.equal(Math.round(r.maxNotionalUsdc), 2941176);
+  assert.equal(r.leverageAbovePrism, false, "levier saisi = 1×");
+  assert.equal(r.effectiveLeverageAbovePrism, true);
+  near(r.effectiveLeverage, r.maxNotionalUsdc / 1000);
+  assert.equal(r.lossAbovePerTradeFrame, true);
+  const src = rd("v180_modules.js");
+  assert.match(src, /Levier effectif &gt; 1× \(limite PRISM\)/);
+  // la ligne verte n'est affichée que si capital connu ET levier effectif ≤ 1× ET levier saisi ≤ 1×
+  assert.match(src, /const inFrame = !r\.leverageAbovePrism && r\.capitalMissing === false && r\.effectiveLeverageAbovePrism === false;/);
+  assert.match(src, /if \(inFrame\) \{/);
+});
+
+test("R1 Seuil de Sommeil : cas normal dans le cadre (capital 10 000, perte 50 → levier effectif ≤ 1×, perte ≤ 1 %)", () => {
+  const r = m.computeSleepThreshold({ maxLossUsdc: 50, capitalUsdc: 10000, price: 50000, atrPct: 0.5, atrMultiple: 2, leverage: 1 });
+  assert.equal(r.capitalMissing, false);
+  assert.equal(r.effectiveLeverageAbovePrism, false);
+  assert.ok(r.effectiveLeverage <= 1);
+  assert.equal(r.lossAbovePerTradeFrame, false);
+  near(r.riskPerTradeLimitUsdc, 100);
+});
+
+test("R1 Seuil de Sommeil : levier saisi < 1 rejeté/borné à 1×, marge équivalente jamais > taille", () => {
+  for (const lev of [0.5, 0.1, "0,5", 0, -3]) {
+    const r = m.computeSleepThreshold({ maxLossUsdc: 50, capitalUsdc: 10000, price: 50000, atrPct: 0.5, atrMultiple: 2, leverage: lev });
+    assert.equal(r.leverage, 1, "levier " + lev);
+    assert.ok(r.marginEquivUsdc <= r.maxNotionalUsdc + 1e-9);
+    near(r.marginEquivUsdc, r.maxNotionalUsdc);
+  }
+  const r05 = m.computeSleepThreshold({ maxLossUsdc: 50, capitalUsdc: 10000, price: 50000, atrPct: 0.5, atrMultiple: 2, leverage: 0.5 });
+  assert.equal(r05.leverageInputBelowMin, true);
+  const r1 = m.computeSleepThreshold({ maxLossUsdc: 50, capitalUsdc: 10000, price: 50000, atrPct: 0.5, atrMultiple: 2, leverage: 1 });
+  assert.equal(r1.leverageInputBelowMin, false);
+  const src = rd("v180_modules.js");
+  assert.match(src, /id="v180SleepLev" min="1"/);
+  assert.equal(/id="v180SleepLev" min="0\.1"/.test(src), false);
+  assert.match(src, /id="v180SleepCapital" min="1" step="100"/);
+});
+
+test("R1 Seuil de Sommeil : perte > 1 % du capital → alerte cadre 1 % / trade ; rappel « 1 % / trade · 3 % cumulé »", () => {
+  const over = m.computeSleepThreshold({ maxLossUsdc: 150, capitalUsdc: 10000, price: 50000, atrPct: 5, atrMultiple: 1, leverage: 1 });
+  assert.equal(over.lossAbovePerTradeFrame, true);
+  near(over.lossShareOfCapitalPct, 1.5);
+  const exact = m.computeSleepThreshold({ maxLossUsdc: 100, capitalUsdc: 10000, price: 50000, atrPct: 5, atrMultiple: 1, leverage: 1 });
+  assert.equal(exact.lossAbovePerTradeFrame, false, "exactement 1 % reste dans le cadre");
+  assert.match(over.frameNote, /1 % \/ trade · 3 % cumulé/);
+  const src = rd("v180_modules.js");
+  assert.match(src, /Perte maximale saisie &gt; 1 % du capital/);
+  assert.match(src, /Cadre PRISM : 1 % \/ trade · 3 % cumulé/);
+});
+
+test("R1 Seuil de Sommeil : capital absent, nul ou invalide → levier effectif non vérifiable (jamais « dans le cadre »)", () => {
+  for (const cap of [undefined, null, "", 0, -100, "abc", Infinity]) {
+    const r = m.computeSleepThreshold({ maxLossUsdc: 50, capitalUsdc: cap, price: 50000, atrPct: 0.5, atrMultiple: 2, leverage: 1 });
+    assert.equal(r.ok, true);
+    assert.equal(r.capitalMissing, true, String(cap));
+    assert.equal(r.effectiveLeverage, null);
+    assert.equal(r.effectiveLeverageAbovePrism, null);
+    assert.equal(r.lossAbovePerTradeFrame, null);
+  }
+  const fr = m.computeSleepThreshold({ maxLossUsdc: 50, capitalUsdc: "10 000", price: 50000, atrPct: 0.5, atrMultiple: 2, leverage: 1 });
+  assert.equal(fr.capitalUsdc, 10000);
+});
+
+test("O1 Radar : une bougie manquante ne produit pas de rendement sur 2 périodes", () => {
+  const H4 = 14400000;
+  const full = series(40, (i, c) => c * (1 + 0.01 * Math.sin(i * 1.3) + 0.004 * Math.cos(i * 0.7)));
+  const holed = full.filter((_, i) => i !== 10 && i !== 25);
+  const rf = m.returnsByTime(full);
+  const rh = m.returnsByTime(holed);
+  assert.equal(rf.size, 39);
+  // 2 trous → 2 rendements multi-périodes écartés : 37 − 2 = 35
+  assert.equal(rh.size, 35);
+  assert.equal(rh.has(full[11].t), false, "rendement sur 2 périodes après le trou écarté");
+  assert.equal(rh.has(full[26].t), false);
+  for (const [t, r] of rh.entries()) near(r, rf.get(t), 1e-12);
+  assert.equal(m.inferPeriod(holed), H4);
+  // la corrélation avec trous reste calculée uniquement sur des rendements d'1 période
+  const btc = full;
+  const c = m.correlationWithBtc(holed.map((k) => ({ ...k, c: k.c * 2 })), btc);
+  assert.equal(c.n, 35);
+  near(c.corr, 1, 1e-9);
+});
+
+test("O2 Relecture à l'aveugle : verdict figé une fois l'évolution révélée", () => {
+  const e = m.createNonTradeEntry({ instId: "SOL-USDT-SWAP", priceAtObs: 150, reason: "FOMO" }, 7).entry;
+  let l = m.addNonTrade([], e);
+  l = m.setNonTradeReview(l, e.id, "yes");
+  assert.equal(l[0].review, "yes");
+  l = m.markRevealed(l, e.id);
+  const after = m.setNonTradeReview(l, e.id, "no");
+  assert.equal(after[0].review, "yes", "le verdict ne doit plus changer après révélation");
+  assert.equal(after[0].revealed, true);
+  const src = rd("v180_modules.js");
+  assert.match(src, /Verdict verrouillé/);
+});
+
+test("O4 Non-Trades : readList revalide les entrées stockées et ignore les entrées corrompues", () => {
+  const st = memStore();
+  const good = m.createNonTradeEntry({ instId: "BTC-USDT-SWAP", priceAtObs: 60000, reason: "FOMO" }, 11).entry;
+  const stored = [
+    good,
+    Object.assign({}, good, { id: "x1", instId: "DOGE-USDT-SWAP" }),
+    Object.assign({}, good, { id: "x2", priceAtObs: "abc" }),
+    Object.assign({}, good, { id: "x3", priceAtObs: -5 }),
+    Object.assign({}, good, { id: "x4", priceAtObs: 0 }),
+    Object.assign({}, good, { id: "x5", priceAtObs: null }),
+    Object.assign({}, good, { id: "x6", priceAtObs: "<img src=x onerror=alert(1)>" }),
+    Object.assign({}, good, { id: "x7", instId: "__proto__" }),
+    Object.assign({}, good, { id: "x8", priceAtObs: Infinity }),
+    null, 42, "texte",
+    Object.assign({}, good, { id: "x9", priceAtObs: "150,5" }),
+  ];
+  st.setItem(m.NONTRADES_KEY, JSON.stringify(stored));
+  const l = m.readList(m.NONTRADES_KEY, st);
+  assert.deepEqual(l.map((e) => e.id), [good.id, "x9"]);
+  st.setItem(m.NONTRADES_DEMO_KEY, JSON.stringify(m.getDemoNonTrades(1e12)));
+  assert.equal(m.readList(m.NONTRADES_DEMO_KEY, st).length, 3, "l'exemple fictif reste valide");
+});

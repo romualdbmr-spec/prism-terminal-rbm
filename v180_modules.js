@@ -19,6 +19,9 @@
 
   const VERSION = "1.8.0";
   const FEE_RT_RATE = 0.0012; // frais 0,12 % A/R estimés
+  const PRISM_RISK_PER_TRADE = 0.01; // cadre PRISM : 1 % du capital par trade
+  const PRISM_RISK_CUMUL = 0.03; // cadre PRISM : 3 % cumulé
+  const FRAME_NOTE = "Cadre PRISM : 1 % / trade · 3 % cumulé · levier ≤ 1×";
   const NONTRADES_KEY = "prism_v180_nontrades";
   const NONTRADES_DEMO_KEY = "prism_v180_nontrades_demo";
   const PREFS_KEY = "prism_v180_prefs";
@@ -127,7 +130,15 @@
   }
   function readList(key, store) {
     const v = readJson(key, [], store);
-    return Array.isArray(v) ? v.filter((e) => e && typeof e === "object") : [];
+    if (!Array.isArray(v)) return [];
+    // O4 : revalidation des entrées chargées (actif autorisé, prix fini strictement positif)
+    return v.filter((e) => e && typeof e === "object" && isValidStoredNonTrade(e));
+  }
+  function isValidStoredNonTrade(e) {
+    if (!e || typeof e !== "object") return false;
+    if (!ASSETS.some((a) => a.instId === e.instId)) return false;
+    const px = typeof e.priceAtObs === "number" ? e.priceAtObs : (typeof e.priceAtObs === "string" ? toNum(e.priceAtObs) : null);
+    return px !== null && Number.isFinite(px) && px > 0;
   }
 
   // ================================================================== 1. Seuil de Sommeil
@@ -143,6 +154,7 @@
     const atrPct = toNum(p.atrPct);
     const mult = toNum(p.atrMultiple);
     const lev = toNum(p.leverage);
+    const cap = toNum(p.capitalUsdc);
     const missing = [];
     if (maxLoss === null || maxLoss <= 0) missing.push("perte maximale acceptable");
     if (price === null || price <= 0) missing.push("prix");
@@ -151,7 +163,9 @@
     if (missing.length) {
       return { ok: false, missing, message: "Donnée indisponible — " + missing.join(", ") + " manquant" + (missing.length > 1 ? "s" : "") + "." };
     }
-    const leverage = lev === null || lev <= 0 ? 1 : lev;
+    // R1 : levier saisi borné à 1× minimum (un levier < 1 produirait une marge supérieure à la taille)
+    const leverageInputBelowMin = lev !== null && lev < 1;
+    const leverage = lev === null || lev < 1 ? 1 : lev;
     const stopDistPct = mult * atrPct;
     const stopDistAbs = price * stopDistPct / 100;
     const lossFrac = stopDistPct / 100;
@@ -167,7 +181,16 @@
       atrPct,
       atrMultiple: mult,
       leverage,
+      leverageInputBelowMin,
       leverageAbovePrism: leverage > 1,
+      capitalUsdc: cap !== null && cap > 0 ? cap : null,
+      capitalMissing: !(cap !== null && cap > 0),
+      effectiveLeverage: cap !== null && cap > 0 ? maxNotional / cap : null,
+      effectiveLeverageAbovePrism: cap !== null && cap > 0 ? maxNotional > cap : null,
+      riskPerTradeLimitUsdc: cap !== null && cap > 0 ? cap * PRISM_RISK_PER_TRADE : null,
+      lossAbovePerTradeFrame: cap !== null && cap > 0 ? maxLoss > cap * PRISM_RISK_PER_TRADE : null,
+      lossShareOfCapitalPct: cap !== null && cap > 0 ? maxLoss / cap * 100 : null,
+      frameNote: FRAME_NOTE,
       stopDistPct,
       stopDistAbs,
       maxNotionalUsdc: maxNotional,
@@ -218,6 +241,7 @@
   function setNonTradeReview(list, id, respected) {
     return (Array.isArray(list) ? list : []).map((e) => {
       if (!e || String(e.id) !== String(id)) return e;
+      if (e.revealed === true) return e; // O2 : verdict figé une fois l'évolution révélée
       const r = respected === true || respected === "yes" ? "yes" : (respected === false || respected === "no" ? "no" : "unsure");
       return Object.assign({}, e, { review: r, reviewedAt: Date.now() });
     });
@@ -258,12 +282,34 @@
   const MIN_RETURNS = 12;
   const HIGH_CORR = 0.7;
 
-  function returnsByTime(candles) {
+  /** Période d'une série = plus petit écart strictement positif entre horodatages consécutifs. */
+  function inferPeriod(candles) {
+    let period = null;
+    if (!Array.isArray(candles)) return null;
+    for (let i = 1; i < candles.length; i++) {
+      const a = candles[i - 1], b = candles[i];
+      if (!a || !b) continue;
+      const d = Number(b.t) - Number(a.t);
+      if (Number.isFinite(d) && d > 0 && (period === null || d < period)) period = d;
+    }
+    return period;
+  }
+  /**
+   * Rendements simples alignés sur l'horodatage de fin.
+   * O1 : seuls les rendements entre deux bougies espacées d'exactement 1 période sont retenus
+   * (une bougie manquante ne doit pas produire un rendement sur 2 périodes ou plus).
+   */
+  function returnsByTime(candles, periodMs) {
     const out = new Map();
     if (!Array.isArray(candles)) return out;
+    const period = Number.isFinite(periodMs) && periodMs > 0 ? periodMs : inferPeriod(candles);
     for (let i = 1; i < candles.length; i++) {
       const a = candles[i - 1], b = candles[i];
       if (!a || !b || !(a.c > 0) || !Number.isFinite(b.c)) continue;
+      if (period !== null) {
+        const d = Number(b.t) - Number(a.t);
+        if (!Number.isFinite(d) || Math.abs(d - period) > period * 1e-6) continue;
+      }
       out.set(b.t, b.c / a.c - 1);
     }
     return out;
@@ -280,8 +326,11 @@
     return Math.max(-1, Math.min(1, num_ / Math.sqrt(dx * dy)));
   }
   function correlationWithBtc(assetCandles, btcCandles) {
-    const ra = returnsByTime(assetCandles);
-    const rb = returnsByTime(btcCandles);
+    // période commune : le plus petit écart observé sur les deux séries
+    const pa = inferPeriod(assetCandles), pb = inferPeriod(btcCandles);
+    const period = pa === null ? pb : (pb === null ? pa : Math.min(pa, pb));
+    const ra = returnsByTime(assetCandles, period);
+    const rb = returnsByTime(btcCandles, period);
     const x = [], y = [];
     for (const [t, r] of ra.entries()) {
       if (rb.has(t)) { x.push(r); y.push(rb.get(t)); }
@@ -437,7 +486,8 @@
     readJson, writeJson, readList,
     computeSleepThreshold,
     createNonTradeEntry, addNonTrade, removeNonTrade, setNonTradeReview, markRevealed, observedEvolution, summarizeNonTrades, getDemoNonTrades,
-    pearson, correlationWithBtc, computeDiversificationRadar, positionExposure, median,
+    pearson, correlationWithBtc, returnsByTime, inferPeriod, isValidStoredNonTrade,
+    PRISM_RISK_PER_TRADE, PRISM_RISK_CUMUL, FRAME_NOTE, computeDiversificationRadar, positionExposure, median,
     p01DcaAverage, p02PercentTrap, p03BookCost, p03Compare, p04Kaufman2D, kaufmanOfPath, p05OutcomeBias,
   };
 
@@ -445,7 +495,7 @@
   // ------------------------------------------------------------------ UI
   function installUi(api) {
     const S = {
-      sleep: { maxLoss: 50, instId: "BTC-USDT-SWAP", atrTf: "15m", mult: 1.5, lev: 1, manualPrice: "", manualAtr: "" },
+      sleep: { maxLoss: 50, capital: 1000, instId: "BTC-USDT-SWAP", atrTf: "15m", mult: 1.5, lev: 1, manualPrice: "", manualAtr: "" },
       blind: false,
       showDemoNt: false,
       radar: { source: "auto", tf: "4H", quick: ["BTC-USDT-SWAP", "ETH-USDT-SWAP", "SOL-USDT-SWAP", "ENA-USDT-SWAP"] },
@@ -457,6 +507,8 @@
     if (prefs && typeof prefs === "object") {
       S.blind = prefs.blind === true;
       if (prefs.sleep && typeof prefs.sleep === "object") Object.assign(S.sleep, prefs.sleep);
+      if (S.sleep.capital === undefined || S.sleep.capital === null) S.sleep.capital = 1000;
+      { const lv = api.toNum(S.sleep.lev); if (lv !== null && lv < 1) S.sleep.lev = 1; } // R1 : levier ≥ 1×
     }
     function savePrefs() {
       api.writeJson(PREFS_KEY, { blind: S.blind, sleep: S.sleep });
@@ -558,13 +610,33 @@
     }
     function sleepBody() {
       const si = sleepInputs();
-      const r = api.computeSleepThreshold({ maxLossUsdc: S.sleep.maxLoss, price: si.price, atrPct: si.atrPct, atrMultiple: S.sleep.mult, leverage: S.sleep.lev });
+      const r = api.computeSleepThreshold({ maxLossUsdc: S.sleep.maxLoss, capitalUsdc: S.sleep.capital, price: si.price, atrPct: si.atrPct, atrMultiple: S.sleep.mult, leverage: S.sleep.lev });
       const srcLine = '<div class="v180-src">Prix : ' + (si.price === null ? '<strong>Donnée indisponible</strong>' : esc(fmtPx(si.price)) + ' (' + esc(si.src) + ')') +
         ' · ATR % ' + esc(S.sleep.atrTf) + ' : ' + (si.atrPct === null ? '<strong>Donnée indisponible</strong>' : esc(num(si.atrPct, 2)) + ' % (' + esc(si.atrSrc) + ')') + '</div>';
       if (!r.ok) return srcLine + '<div class="v170-banner info" style="display:block;margin-top:10px;"><strong>' + esc(r.message) + '</strong> — complétez la saisie manuelle ci-dessus.</div>';
-      const levAlert = r.leverageAbovePrism
-        ? '<div class="v170-banner warn" style="display:block;margin-top:10px;"><strong>Constat factuel :</strong> levier saisi ' + esc(num(r.leverage, 1)) + '× &gt; 1× — hors du cadre PRISM (levier ≤ 1×). La taille ci-dessous reste exprimée en exposition notionnelle.</div>'
-        : '<div class="v180-ok-line">✓ Levier ' + esc(num(r.leverage, 1)) + '× — dans le cadre PRISM (≤ 1×)</div>';
+      const banners = [];
+      if (r.capitalMissing) {
+        banners.push('<div class="v170-banner info" style="display:block;margin-top:10px;"><strong>Capital (USDC) non renseigné</strong> — levier effectif (taille ÷ capital) non vérifiable. Saisissez un capital pour contrôler la limite PRISM de 1×.</div>');
+      }
+      if (r.effectiveLeverageAbovePrism === true) {
+        banners.push('<div class="v170-banner danger" style="display:block;margin-top:10px;"><strong>Levier effectif &gt; 1× (limite PRISM)</strong> — taille maximale de position ' + esc(priv(fmtUsdc(r.maxNotionalUsdc))) + ' supérieure au capital ' + esc(priv(fmtUsdc(r.capitalUsdc))) + ' (levier effectif ' + esc(num(r.effectiveLeverage, 2)) + '×).</div>');
+      }
+      if (r.leverageAbovePrism) {
+        banners.push('<div class="v170-banner warn" style="display:block;margin-top:10px;"><strong>Constat factuel :</strong> levier saisi ' + esc(num(r.leverage, 1)) + '× &gt; 1× — hors du cadre PRISM (levier ≤ 1×). La taille ci-dessous reste exprimée en exposition notionnelle.</div>');
+      }
+      if (r.leverageInputBelowMin) {
+        banners.push('<div class="v170-banner info" style="display:block;margin-top:10px;">Levier saisi inférieur à 1× : ramené à 1× (minimum du cadre PRISM).</div>');
+      }
+      if (r.lossAbovePerTradeFrame === true) {
+        banners.push('<div class="v170-banner warn" style="display:block;margin-top:10px;"><strong>Perte maximale saisie &gt; 1 % du capital</strong> — ' + esc(priv(fmtUsdc(r.maxLossUsdc))) + ' représente ' + esc(num(r.lossShareOfCapitalPct, 2)) + ' % du capital ' + esc(priv(fmtUsdc(r.capitalUsdc))) + ' (limite 1 % / trade = ' + esc(priv(fmtUsdc(r.riskPerTradeLimitUsdc))) + ').</div>');
+      }
+      // Ligne verte uniquement si levier saisi ≤ 1×, capital connu et levier effectif ≤ 1×
+      const inFrame = !r.leverageAbovePrism && r.capitalMissing === false && r.effectiveLeverageAbovePrism === false;
+      if (inFrame) {
+        banners.push('<div class="v180-ok-line">✓ Levier ' + esc(num(r.leverage, 1)) + '× — dans le cadre PRISM (≤ 1×) · levier effectif ' + esc(num(r.effectiveLeverage, 2)) + '×</div>');
+      }
+      const levAlert = banners.join("");
+      const effTxt = r.capitalMissing ? "Capital non renseigné" : esc(num(r.effectiveLeverage, 2)) + "×";
       return srcLine + [
         '<div class="v180-kpis">',
         '  <div class="v180-kpi"><span>Distance de stop estimée (' + esc(num(r.atrMultiple, 1)) + '× ATR)</span><strong>' + esc(num(r.stopDistPct, 2)) + ' %</strong><small>' + esc(fmtPx(r.stopDistAbs)) + ' $ depuis le prix observé</small></div>',
@@ -572,7 +644,9 @@
         '  <div class="v180-kpi"><span>Coût estimé (frais 0,12 % A/R estimés)</span><strong>' + esc(priv(fmtUsdc(r.estFeesUsdc))) + '</strong><small>déduit de la perte maximale</small></div>',
         '  <div class="v180-kpi"><span>Risque net estimé au stop</span><strong>' + esc(priv(fmtUsdc(r.estNetRiskUsdc))) + '</strong><small>mouvement ' + esc(priv(fmtUsdc(r.estMoveLossUsdc))) + ' + coût estimé</small></div>',
         '  <div class="v180-kpi"><span>Marge équivalente au levier saisi</span><strong>' + esc(priv(fmtUsdc(r.marginEquivUsdc))) + '</strong><small>taille ÷ levier</small></div>',
+        '  <div class="v180-kpi' + (r.effectiveLeverageAbovePrism === true ? " v180-kpi-alert" : "") + '"><span>Levier effectif (taille ÷ capital)</span><strong>' + (r.capitalMissing ? '<span class="v180-indet">Capital non renseigné</span>' : esc(num(r.effectiveLeverage, 2)) + '×') + '</strong><small>' + (r.capitalMissing ? 'saisissez le capital (USDC)' : 'capital ' + esc(priv(fmtUsdc(r.capitalUsdc))) + ' · limite PRISM 1×') + '</small></div>',
         '</div>',
+        '<div class="v180-frame-note"><strong>' + esc(r.frameNote) + '</strong></div>',
         levAlert,
         '<p class="v180-note">' + esc(r.gapNote) + '</p>',
         '<p class="v180-note">Lecture descriptive : ce calcul traduit une limite personnelle en taille compatible avec le bruit ATR observé. Il ne constitue ni un signal ni un conseil.</p>',
@@ -587,10 +661,11 @@
         '<span class="v170-badge neutral">Descriptif · 0 signal</span></div>',
         '<div class="v180-form">',
         '  <label>Perte maximale acceptable (USDC)<input type="number" id="v180SleepLoss" min="0" step="1" value="' + esc(S.sleep.maxLoss) + '" inputmode="decimal"></label>',
+        '  <label>Capital (USDC)<input type="number" id="v180SleepCapital" min="1" step="100" value="' + esc(S.sleep.capital === undefined || S.sleep.capital === null ? "" : S.sleep.capital) + '" inputmode="decimal"></label>',
         '  <label>Actif<select id="v180SleepAsset">' + api.ASSETS.map((a) => opt(a.instId, S.sleep.instId, a.symbol)).join("") + '</select></label>',
         '  <label>ATR de référence<select id="v180SleepTf">' + opt("15m", S.sleep.atrTf, "ATR % 15 min") + opt("4H", S.sleep.atrTf, "ATR % 4 h") + '</select></label>',
         '  <label>Multiple d\'ATR<select id="v180SleepMult">' + [1, 1.5, 2, 2.5, 3].map((m) => opt(m, S.sleep.mult, num(m, 1) + "× ATR")).join("") + '</select></label>',
-        '  <label>Levier (cadre PRISM ≤ 1×)<input type="number" id="v180SleepLev" min="0.1" step="0.1" value="' + esc(S.sleep.lev) + '" inputmode="decimal"></label>',
+        '  <label>Levier (cadre PRISM ≤ 1×)<input type="number" id="v180SleepLev" min="1" step="0.1" value="' + esc(S.sleep.lev) + '" inputmode="decimal"></label>',
         '  <label>Prix manuel (si hors ligne)<input type="text" id="v180SleepPrice" placeholder="auto" value="' + esc(S.sleep.manualPrice) + '" inputmode="decimal"></label>',
         '  <label>ATR % manuel (si hors ligne)<input type="text" id="v180SleepAtr" placeholder="auto" value="' + esc(S.sleep.manualAtr) + '" inputmode="decimal"></label>',
         '</div>',
@@ -602,9 +677,11 @@
       const refresh = () => { const b = root.querySelector("#v180SleepBody"); if (b) b.innerHTML = sleepBody(); savePrefs(); };
       const on = (id, ev, fn) => { const el = root.querySelector("#" + id); if (el) el.addEventListener(ev, () => { fn(el.value); refresh(); }); };
       on("v180SleepLoss", "input", (v) => { S.sleep.maxLoss = v; });
+      on("v180SleepCapital", "input", (v) => { S.sleep.capital = v; });
       on("v180SleepAsset", "change", (v) => { if (api.ASSETS.some((a) => a.instId === v)) S.sleep.instId = v; });
       on("v180SleepTf", "change", (v) => { S.sleep.atrTf = v === "4H" ? "4H" : "15m"; });
       on("v180SleepMult", "change", (v) => { S.sleep.mult = v; });
+      on("v180SleepLev", "change", (v) => { const n = api.toNum(v); if (n !== null && n < 1) { S.sleep.lev = 1; const el = root.querySelector("#v180SleepLev"); if (el) el.value = "1"; } });
       on("v180SleepLev", "input", (v) => { S.sleep.lev = v; });
       on("v180SleepPrice", "input", (v) => { S.sleep.manualPrice = v; });
       on("v180SleepAtr", "input", (v) => { S.sleep.manualAtr = v; });
@@ -696,13 +773,17 @@
         const cur = demo && Number.isFinite(e.priceAfter) ? e.priceAfter : currentPrice(e.instId);
         const evo = api.observedEvolution(e, cur);
         const showEvo = !blind || e.revealed;
-        const rv = (k, lbl) => '<button type="button" class="v170-btn sm' + (e.review === k ? " active" + (k === "yes" ? " v180-ok-btn" : "") : "") + '" data-v180-review="' + esc(e.id) + '" data-v180-review-val="' + k + '" data-v180-demo="' + (demo ? "1" : "0") + '">' + lbl + '</button>';
+        const locked = blind && e.revealed === true; // O2 : verdict figé après révélation
+        const dis = locked ? " disabled aria-disabled=\"true\"" : "";
+        const rv = (k, lbl) => '<button type="button" class="v170-btn sm' + (e.review === k ? " active" + (k === "yes" ? " v180-ok-btn" : "") : "") + '" data-v180-review="' + esc(e.id) + '" data-v180-review-val="' + k + '" data-v180-demo="' + (demo ? "1" : "0") + '"' + dis + '>' + lbl + '</button>';
+        const reviewTxt = e.review === "yes" ? '<span class="v180-ok-line inline">✓ discipline respectée (selon ma relecture)</span>' : (e.review === "no" ? 'discipline non respectée (selon ma relecture)' : (e.review === "unsure" ? 'je ne sais pas' : 'aucune relecture notée'));
         return [
           '<div class="v180-nt' + (demo ? " demo" : "") + '">',
           '  <div class="v180-nt-top"><strong>' + esc(e.symbol) + '</strong> <span class="v170-badge info">' + esc(e.reason) + '</span>' + (demo ? ' <span class="v170-badge neutral">Exemple fictif éducatif</span>' : '') + '<span class="v180-nt-date">' + esc(parisStamp(e.observedAt)) + '</span></div>',
           '  <div class="v180-nt-line">Prix observé au moment T : <strong>' + esc(fmtPx(e.priceAtObs)) + '</strong></div>',
           e.note ? '  <div class="v180-nt-note">« ' + esc(e.note) + ' »</div>' : '',
-          blind ? '  <div class="v180-nt-review"><span>Ma discipline était-elle respectée ?</span>' + rv("yes", "Oui") + rv("no", "Non") + rv("unsure", "Je ne sais pas") + (e.review === "yes" ? ' <span class="v180-ok-line inline">✓ Relecture notée</span>' : '') + '</div>' : (e.review ? '  <div class="v180-nt-line">Relecture : ' + (e.review === "yes" ? '<span class="v180-ok-line inline">✓ discipline respectée (selon ma relecture)</span>' : (e.review === "no" ? 'discipline non respectée (selon ma relecture)' : 'je ne sais pas')) + '</div>' : ''),
+          blind && locked ? '  <div class="v180-nt-review v180-nt-locked"><span>Ma relecture (verrouillée après révélation) :</span> ' + reviewTxt + ' <span class="v170-badge neutral">🔒 Verdict verrouillé</span></div>'
+          : blind ? '  <div class="v180-nt-review"><span>Ma discipline était-elle respectée ?</span>' + rv("yes", "Oui") + rv("no", "Non") + rv("unsure", "Je ne sais pas") + (e.review === "yes" ? ' <span class="v180-ok-line inline">✓ Relecture notée</span>' : '') + '</div>' : (e.review ? '  <div class="v180-nt-line">Relecture : ' + (e.review === "yes" ? '<span class="v180-ok-line inline">✓ discipline respectée (selon ma relecture)</span>' : (e.review === "no" ? 'discipline non respectée (selon ma relecture)' : 'je ne sais pas')) + '</div>' : ''),
           '  <div class="v180-nt-evo">' + (showEvo
             ? (evo.ok ? 'Évolution observée depuis T : prix ' + (demo ? 'fictif ultérieur' : 'actuel') + ' <strong>' + esc(fmtPx(evo.priceNow)) + '</strong> · <strong class="' + (evo.changePct > 0 ? "v170-pos-val" : "") + '">' + esc(fmtPct(evo.changePct, 2, true)) + '</strong> <small>(constat, sans jugement)</small>' : esc(evo.message))
             : '<span class="v180-masked">Prix actuel et écart depuis l\'observation masqués (relecture à l\'aveugle)</span> <button type="button" class="v170-btn sm" data-v180-reveal="' + esc(e.id) + '" data-v180-demo="' + (demo ? "1" : "0") + '">Révéler l\'évolution observée</button>') + '</div>',
@@ -753,6 +834,8 @@
       if (t) t.addEventListener("change", () => { S.blind = t.checked; savePrefs(); refreshNt(); });
       b.querySelectorAll("[data-v180-review]").forEach((btn) => btn.addEventListener("click", () => {
         const k = ntKey(btn.dataset.v180Demo === "1");
+        const cur = api.readList(k).find((x) => x && String(x.id) === String(btn.dataset.v180Review));
+        if (btn.disabled || (cur && cur.revealed === true && S.blind)) return; // O2
         api.writeJson(k, api.setNonTradeReview(api.readList(k), btn.dataset.v180Review, btn.dataset.v180ReviewVal));
         refreshNt();
       }));

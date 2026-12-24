@@ -1272,3 +1272,8 @@ html:not([data-theme="light"]) .v180-ok-line { background: rgba(16, 185, 129, 0.
     row-gap: 4px !important;
   }
 }
+
+/* v1.8 — correctifs audit R1 (Seuil de Sommeil : capital, levier effectif, cadre 1 % / trade) */
+.v180-frame-note { display: inline-block; margin-top: 10px; padding: 5px 10px; border-radius: 8px; font-size: 12.5px; background: var(--v17-accent-soft); color: var(--v17-text); border: 1px solid var(--v17-border); }
+.v180-kpi.v180-kpi-alert { border-left: 3px solid #DC2626; background: var(--v17-danger-soft); }
+.v180-nt-locked .v170-btn[disabled] { opacity: 0.6; cursor: not-allowed; }
