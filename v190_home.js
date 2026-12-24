@@ -153,13 +153,50 @@
     try { store.setItem(HOME_PREFS_KEY, JSON.stringify(p || {})); return true; } catch (_) { return false; }
   }
 
-  const api = { VERSION, HOME_PREFS_KEY, WATCHLIST, TIMEFRAMES, TF_LABELS, SUBVIEWS, CHART_BARS, esc, toNum, isWatched, normalizeTf, fmtNum, fmtPx, fmtSignedPct, fmtSigned, parseTicker, buildChartGeometry, buildChartLevels, readHomePrefs, writeHomePrefs };
+  /** R3 — Mention de légende pour les niveaux (S/R, entrée, stop, objectif) situés hors de l'échelle visible. */
+  function hiddenLevelsLabel(n) {
+    const k = toNum(n);
+    if (k === null || k <= 0) return "";
+    const i = Math.round(k);
+    return i + (i === 1 ? " niveau hors échelle" : " niveaux hors échelle");
+  }
+
+  /**
+   * O2 / R3 — Légende du graphique : une entrée de légende (Entrée, Stop-loss, Objectif) n'apparaît que si la
+   * ligne correspondante est réellement tracée (présente parmi les niveaux visibles). Ajoute « N niveau(x) hors échelle ».
+   */
+  function buildLegendItems(sr, trade, drawnLevels, hiddenLevels) {
+    const drawn = new Set((Array.isArray(drawnLevels) ? drawnLevels : []).map((l) => l && l.kind));
+    const out = [];
+    if (sr && sr.ok) out.push({ cls: "res", text: "Résistances R1–R3" }, { cls: "sup", text: "Supports S1–S3" });
+    if (trade && typeof trade === "object") {
+      const sim = trade.source === "simulation";
+      if (drawn.has("entry")) out.push({ cls: "entry", text: sim ? "Entrée (simulation)" : "Entrée" });
+      if (trade.stop && drawn.has("stop")) out.push({ cls: "stop", text: sim ? "Stop-loss (simulation)" : "Stop-loss" });
+      if (trade.tp && drawn.has("tp")) out.push({ cls: "tp", text: sim ? "Objectif (simulation)" : "Objectif" });
+    }
+    const hl = hiddenLevelsLabel(hiddenLevels);
+    if (hl) out.push({ cls: "hidden", text: hl });
+    return out;
+  }
+
+  /** R1 — Libellé du stop sur la carte « Mes trades en cours ». */
+  function tradeStopLabel(th) {
+    if (!th || !th.ok || !th.stop || !th.stop.hasStop) return "Aucun stop enregistré";
+    if (th.stop.stopOnCorrectSide !== true) return "Stop invalide (mauvais côté)";
+    if (th.stop.crossed) return "Stop atteint / franchi";
+    return "Stop à " + fmtNum(th.stop.distFromPricePct, 2) + " %";
+  }
+
+  const api = { VERSION, HOME_PREFS_KEY, WATCHLIST, TIMEFRAMES, TF_LABELS, SUBVIEWS, CHART_BARS, esc, toNum, isWatched, normalizeTf, fmtNum, fmtPx, fmtSignedPct, fmtSigned, parseTicker, buildChartGeometry, buildChartLevels, readHomePrefs, writeHomePrefs,
+    hiddenLevelsLabel, buildLegendItems, tradeStopLabel };
 
   // ================================================================== UI
   function installUi(api) {
     const L = () => window.PrismV190LiveTrade || null;
     const S = { instId: "BTC-USDT-SWAP", tf: "4H", wlOpen: true };
-    const D = { tickers: {}, candles: {}, srCandles: {}, fetchedAt: null, loading: false, error: null };
+    // R2 : *At = heure de dernière réception RÉUSSIE ; *Fail = dernier appel en échec (ancienne donnée conservée).
+    const D = { tickers: {}, candles: {}, srCandles: {}, tickersAt: null, candlesAt: {}, srCandlesAt: {}, tickersFail: false, candlesFail: {}, srCandlesFail: {}, lastAttemptAt: null, loading: false, error: null };
     const esc = api.esc;
     function store() { try { return window.localStorage; } catch (_) { return null; } }
     const prefs = api.readHomePrefs(store());
@@ -187,7 +224,7 @@
     }
     async function refresh(force) {
       if (D.loading) return;
-      if (!force && D.fetchedAt && Date.now() - D.fetchedAt < 20000) return;
+      if (!force && D.lastAttemptAt && Date.now() - D.lastAttemptAt < 20000) return;
       D.loading = true;
       const sel = selection();
       const ids = new Set(api.WATCHLIST.map((a) => a.instId));
@@ -195,17 +232,42 @@
       ids.add(S.instId);
       const jobs = [];
       jobs.push(fetchJson(BASE + "/tickers?instType=SWAP").then((j) => {
-        for (const row of (j && j.data) || []) { const t = api.parseTicker(row); if (t && ids.has(t.instId)) D.tickers[t.instId] = t; }
-      }).catch(() => {}));
-      jobs.push(loadCandles(S.instId, S.tf, true).then((c) => { if (c.length) D.candles[S.instId + "|" + S.tf] = c; }).catch(() => {}));
-      jobs.push(loadCandles(S.instId, S.tf, false).then((c) => { if (c.length) D.srCandles[S.instId + "|" + S.tf] = c; }).catch(() => {}));
+        let got = 0;
+        for (const row of (j && j.data) || []) { const t = api.parseTicker(row); if (t && ids.has(t.instId)) { D.tickers[t.instId] = t; got++; } }
+        if (got > 0) { D.tickersAt = Date.now(); D.tickersFail = false; } else D.tickersFail = true;
+      }).catch(() => { D.tickersFail = true; }));
+      const ck = S.instId + "|" + S.tf;
+      jobs.push(loadCandles(S.instId, S.tf, true).then((c) => {
+        if (c.length) { D.candles[ck] = c; D.candlesAt[ck] = Date.now(); D.candlesFail[ck] = false; } else D.candlesFail[ck] = true;
+      }).catch(() => { D.candlesFail[ck] = true; }));
+      jobs.push(loadCandles(S.instId, S.tf, false).then((c) => {
+        if (c.length) { D.srCandles[ck] = c; D.srCandlesAt[ck] = Date.now(); D.srCandlesFail[ck] = false; } else D.srCandlesFail[ck] = true;
+      }).catch(() => { D.srCandlesFail[ck] = true; }));
       await Promise.allSettled(jobs);
       D.loading = false;
-      D.fetchedAt = Date.now();
+      D.lastAttemptAt = Date.now();
       D.error = Object.keys(D.tickers).length ? null : "Données publiques OKX indisponibles pour le moment.";
       render();
     }
 
+    function freshness() {
+      const lt = L();
+      const ck = S.instId + "|" + S.tf;
+      const items = [
+        { hasData: Object.keys(D.tickers).length > 0, receivedAt: D.tickersAt, failed: D.tickersFail === true },
+        { hasData: (D.candles[ck] || []).length > 0, receivedAt: D.candlesAt[ck], failed: D.candlesFail[ck] === true },
+        { hasData: (D.srCandles[ck] || []).length > 0, receivedAt: D.srCandlesAt[ck], failed: D.srCandlesFail[ck] === true },
+      ];
+      if (lt && typeof lt.freshnessStatus === "function") return lt.freshnessStatus(items);
+      return { stale: false, lastSuccessAt: D.tickersAt, text: "" };
+    }
+    function freshnessNote() {
+      if (D.error) return esc(D.error);
+      const fr = freshness();
+      if (fr.stale) return '<strong class="v190h-stale">' + esc(fr.text) + ' (Paris)</strong> · variation 24 h';
+      if (fr.lastSuccessAt) return "Actualisé " + esc(timeParis(fr.lastSuccessAt)) + " (Paris) · variation 24 h";
+      return "Chargement des prix publics OKX…";
+    }
     function livePrice(instId) { const t = D.tickers[instId]; return t ? t.last : null; }
     function chgCls(v) { return v === null || v === undefined ? "flat" : v > 0 ? "up" : v < 0 ? "down" : "flat"; }
     function timeParis(ms) { try { return new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" }).format(new Date(ms)); } catch (_) { return ""; } }
@@ -233,8 +295,7 @@
           const th = lt && px ? lt.computePositionThermometer(p, px, null, lt.toNum(s.capital)) : null;
           const net = th && th.ok ? th.netPct : null;
           const netU = th && th.ok ? th.netUsdc : null;
-          let stopTxt = "Aucun stop enregistré";
-          if (th && th.ok && th.stop.hasStop) stopTxt = th.stop.crossed ? "Stop atteint / franchi" : "Stop à " + fmtNum(th.stop.distFromPricePct, 2) + " %";
+          const stopTxt = api.tradeStopLabel(th);
           const active = s.sel && s.sel.key === p.key;
           return '<li><button type="button" class="v190h-trade' + (active ? " active" : "") + '" data-v190h-trade="' + esc(p.key) + '" aria-pressed="' + (active ? "true" : "false") + '">' +
             badge(p.symbol) +
@@ -259,13 +320,15 @@
       return '<section class="v190h-card v190h-watch" aria-label="Watchlist PRISM OKX en direct"><div class="v190h-card-head"><h3>Watchlist PRISM <span class="v190h-sub">OKX en direct</span></h3>' +
         '<button type="button" class="v190h-fold" data-v190h-fold aria-expanded="' + (S.wlOpen ? "true" : "false") + '">' + (S.wlOpen ? "Replier" : "Déplier") + '</button></div>' +
         '<ul class="v190h-wl' + (S.wlOpen ? "" : " folded") + '">' + rows + '</ul>' +
-        '<p class="v190h-note">' + (D.error ? esc(D.error) : (D.fetchedAt ? "Actualisé " + esc(timeParis(D.fetchedAt)) + " (Paris) · variation 24 h" : "Chargement des prix publics OKX…")) + '</p></section>';
+        '<p class="v190h-note">' + freshnessNote() + '</p></section>';
     }
 
     // ------------------------------------------------ Panneau droit
-    function chartSvg(candles, levels, live) {
+    function chartGeometry(candles, levels) {
       const narrow = typeof window !== "undefined" && window.innerWidth < 900;
-      const g = api.buildChartGeometry(candles, levels, narrow ? { width: 460, height: 440, padRight: 176, maxTicks: 3 } : { width: 900, height: 420 });
+      return api.buildChartGeometry(candles, levels, narrow ? { width: 460, height: 440, padRight: 176, maxTicks: 3 } : { width: 900, height: 420 });
+    }
+    function chartSvg(g, live) {
       if (!g.ok) return '<div class="v190h-chart-empty">Donnée indisponible — bougies publiques OKX en cours de chargement.</div>';
       const parts = ['<svg class="v190h-svg" viewBox="0 0 ' + g.W + " " + g.H + '" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Graphique bougies ' + esc(S.instId) + " " + esc(S.tf) + ' avec supports, résistances et niveaux du trade suivi">'];
       for (const gr of g.grid) {
@@ -306,15 +369,16 @@
       const levels = api.buildChartLevels(sr, trade, live);
       const tfBtns = api.TIMEFRAMES.map((tf) => '<button type="button" class="v190h-tf' + (tf === S.tf ? " active" : "") + '" data-v190h-tf="' + tf + '" aria-pressed="' + (tf === S.tf ? "true" : "false") + '">' + esc(api.TF_LABELS[tf]) + '</button>').join("");
       const legend = [];
-      if (sr && sr.ok) legend.push('<span><i class="res"></i>Résistances R1–R3</span><span><i class="sup"></i>Supports S1–S3</span>');
-      if (trade) legend.push('<span><i class="entry"></i>' + (trade.source === "simulation" ? "Entrée (simulation)" : "Entrée") + '</span>' + (trade.stop ? '<span><i class="stop"></i>Stop-loss</span>' : "") + (trade.tp ? '<span><i class="tp"></i>Objectif</span>' : ""));
       const tradeNote = trade ? '<span class="v190h-trade-chip">' + esc(trade.source === "simulation" ? "Simulation pédagogique" : "Trade en cours") + " · " + esc(trade.symbol) + " " + (trade.side === "SHORT" ? "Short" : "Long") + '</span>' : "";
       const head = '<div class="v190h-head">' + badge(a.symbol) +
         '<div class="v190h-head-id"><strong>' + esc(a.name) + '</strong><small>' + esc(a.symbol) + ' · perpétuel USDT · OKX</small></div>' +
         '<div class="v190h-head-px"><strong>' + esc(live ? fmtPx(live) : "—") + '</strong>' +
         '<span class="' + chgCls(t ? t.changePct : null) + '">' + esc(t ? api.fmtSignedPct(t.changePct) : "—") + ' <small>' + esc(t && t.changeAbs !== null ? "(" + api.fmtSigned(t.changeAbs, pxDecimals(t.last)) + ")" : "") + '</small> 24 h</span></div>' +
         '<div class="v190h-tfs" role="group" aria-label="Unité de temps du graphique">' + tfBtns + '</div></div>';
-      const chart = '<div class="v190h-chart">' + chartSvg(candles, levels, live) + '</div>' +
+      const geo = chartGeometry(candles, levels);
+      const drawn = geo.ok ? geo.levels : [];
+      for (const it of api.buildLegendItems(sr, trade, drawn, geo.ok ? geo.hiddenLevels : 0)) legend.push('<span' + (it.cls === "hidden" ? ' class="v190h-legend-hidden"' : "") + '><i class="' + esc(it.cls) + '"></i>' + esc(it.text) + '</span>');
+      const chart = '<div class="v190h-chart">' + chartSvg(geo, live) + '</div>' +
         '<div class="v190h-legend">' + legend.join("") + tradeNote + (sr && !sr.ok ? '<span>' + esc(sr.message) + '</span>' : "") + '</div>';
       const bar = '<div class="v190h-analyse"><div class="v190h-analyse-title"><strong>Analyser avant d\'agir</strong><small>Outils descriptifs PRISM · 0 signal · 0 ordre</small></div>' +
         '<div class="v190h-subviews" role="tablist" aria-label="Sous-vues Analyser avant d\'agir">' + api.SUBVIEWS.map((v) => '<button type="button" class="v190h-sub' + (v.id === "apercu" ? " active" : "") + '" data-v190h-sub="' + v.id + '">' + esc(v.label) + '</button>').join("") + '</div></div>';

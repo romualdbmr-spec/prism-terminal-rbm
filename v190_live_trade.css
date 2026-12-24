@@ -69,3 +69,5 @@ html:not([data-theme="light"]) .v190-bar-pt.price i { background: #F8FAFC; }
 html:not([data-theme="light"]) .v190-bar-pt.price b { color: #F8FAFC; }
 html:not([data-theme="light"]) .v190-kpi strong.pos { color: #34D399; }
 .v190-sec .v180-ok-line { display: block; margin-top: 8px; }
+/* v1.9 correctif audit R2 : données non actualisées */
+.v190-stale { color: #9A3412; }

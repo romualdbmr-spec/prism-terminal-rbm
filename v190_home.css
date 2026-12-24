@@ -110,3 +110,7 @@ html:not([data-theme="light"]) .v190h .down { color: #F87171; }
   .v190h-head-px { margin-left: 0; width: 100%; }
   .v190h-head-px > strong { font-size: 28px; }
 }
+/* v1.9 correctifs audit : fraîcheur (R2) et niveaux hors échelle (R3) */
+.v190h-stale { color: #9A3412; font-weight: 600; }
+.v190h-legend .v190h-legend-hidden { color: #6B7280; font-style: italic; }
+.v190h-legend i.hidden { background: repeating-linear-gradient(90deg, #9CA3AF 0 3px, transparent 3px 6px); }

@@ -473,3 +473,147 @@ test("accueil : API Trade en Direct exposée pour la sélection d'actif / trade"
   const src = rd("v190_live_trade.js");
   for (const fn of ["selectAsset", "selectPosition", "openSimulation", "getSelection"]) assert.match(src, new RegExp("function " + fn + "\\("));
 });
+
+// ================================================================ Correctifs audit risques v01 (R1–R3, O1–O3)
+const homeAudit = require("../v190_home.js");
+
+// ---------------------------------------------------------------- R1
+test("R1 — thermomètre : Long entrée 100 / stop 105 / prix 110 → « Stop invalide (mauvais côté) », jamais de distance", () => {
+  const th = m.computePositionThermometer({ side: "LONG", entry: 100, stop: 105, sizeUsdc: 100 }, 110, 1, 1000);
+  assert.equal(th.stop.stopOnCorrectSide, false);
+  assert.equal(m.stopDistanceLabel(th.stop), "Stop invalide (mauvais côté)");
+  assert.equal(m.stopDistanceLabel(th.stop, "Stop à"), "Stop invalide (mauvais côté)");
+  assert.doesNotMatch(m.stopDistanceLabel(th.stop, "Stop à"), /\d/);
+  const src = rd("v190_live_trade.js");
+  assert.match(src, /stopBad \? 'Stop enregistré' : 'Distance restante jusqu\\'au stop'/);
+  assert.match(src, /esc\(api\.stopDistanceLabel\(th\.stop\)\)/);
+  assert.doesNotMatch(src, /Stop côté opposé/);
+});
+
+test("R1 — Short entrée 100 / stop 95 → « Stop invalide (mauvais côté) » ; carte accueil identique", () => {
+  const sh = m.computePositionThermometer({ side: "SHORT", entry: 100, stop: 95, sizeUsdc: 100 }, 98, 1, 1000);
+  assert.equal(sh.stop.stopOnCorrectSide, false);
+  assert.equal(m.stopDistanceLabel(sh.stop, "Stop à"), "Stop invalide (mauvais côté)");
+  assert.equal(homeAudit.tradeStopLabel(sh), "Stop invalide (mauvais côté)");
+  const lg = m.computePositionThermometer({ side: "LONG", entry: 100, stop: 105 }, 110, 1, 1000);
+  assert.equal(homeAudit.tradeStopLabel(lg), "Stop invalide (mauvais côté)");
+  // cas valides inchangés
+  const ok = m.computePositionThermometer({ side: "LONG", entry: 100, stop: 95 }, 110, 1, 1000);
+  assert.equal(m.stopDistanceLabel(ok.stop), m.fmtNum((110 - 95) / 110 * 100, 2) + " %");
+  assert.equal(homeAudit.tradeStopLabel(ok), "Stop à " + m.fmtNum((110 - 95) / 110 * 100, 2) + " %");
+  const crossed = m.computePositionThermometer({ side: "LONG", entry: 100, stop: 95 }, 94, 1, 1000);
+  assert.equal(homeAudit.tradeStopLabel(crossed), "Stop atteint / franchi");
+  assert.equal(homeAudit.tradeStopLabel(m.computePositionThermometer({ side: "LONG", entry: 100 }, 110, 1, 1000)), "Aucun stop enregistré");
+  assert.equal(homeAudit.tradeStopLabel(null), "Aucun stop enregistré");
+  assert.match(rd("v190_home.js"), /const stopTxt = api\.tradeStopLabel\(th\);/);
+});
+
+// ---------------------------------------------------------------- R2
+test("R2 — fraîcheur : échec OKX conservant l'ancien horodatage + « Données non actualisées depuis HH:MM » (Paris)", () => {
+  const t0 = Date.UTC(2026, 11, 24, 13, 5, 0); // 14:05 Paris (UTC+1)
+  const ok = m.freshnessStatus([{ hasData: true, receivedAt: t0, failed: false }]);
+  assert.equal(ok.stale, false);
+  assert.equal(ok.lastSuccessAt, t0);
+  const bad = m.freshnessStatus([{ hasData: true, receivedAt: t0, failed: true }]);
+  assert.equal(bad.stale, true);
+  assert.equal(bad.since, t0);
+  assert.equal(bad.text, "Données non actualisées depuis 14:05");
+  // plusieurs données : on retient la plus ancienne donnée conservée non actualisée
+  const mix = m.freshnessStatus([
+    { hasData: true, receivedAt: t0 + 600000, failed: false },
+    { hasData: true, receivedAt: t0 + 300000, failed: true },
+    { hasData: true, receivedAt: t0, failed: true },
+  ]);
+  assert.equal(mix.text, "Données non actualisées depuis 14:05");
+  // échec sans donnée conservée : pas de mention « depuis » (message d'indisponibilité)
+  assert.equal(m.freshnessStatus([{ hasData: false, receivedAt: null, failed: true }]).stale, false);
+  assert.equal(m.freshnessStatus([]).lastSuccessAt, null);
+  // heure d'hiver : UTC+1 ; contrôle du format HH:MM
+  assert.equal(m.fmtHmParis(Date.UTC(2026, 11, 24, 22, 30)), "23:30");
+});
+
+test("R2 — code : aucun horodatage global réécrit à chaque tentative (fetchedAt supprimé), réception horodatée au succès", () => {
+  for (const f of ["v190_live_trade.js", "v190_home.js"]) {
+    const s = rd(f);
+    assert.doesNotMatch(s, /fetchedAt/, f);
+    assert.match(s, /lastAttemptAt/, f);
+  }
+  const live = rd("v190_live_trade.js");
+  assert.match(live, /data\.liveAt\[id\] = Date\.now\(\)/);
+  assert.match(live, /data\.candlesAt\[k\] = Date\.now\(\)/);
+  const home = rd("v190_home.js");
+  assert.match(home, /D\.tickersAt = Date\.now\(\)/);
+  assert.match(home, /D\.candlesAt\[ck\] = Date\.now\(\)/);
+  assert.match(home, /freshnessNote\(\)/);
+});
+
+// ---------------------------------------------------------------- R3
+test("R3 — stop / objectif hors échelle : « N niveau(x) hors échelle » dans la légende", () => {
+  const candles = wave(90, 100, 3);
+  const g1 = homeAudit.buildChartGeometry(candles, [{ kind: "stop", price: 40, tag: "Stop", label: "" }], {});
+  assert.equal(g1.hiddenLevels, 1);
+  assert.equal(homeAudit.hiddenLevelsLabel(g1.hiddenLevels), "1 niveau hors échelle");
+  const g2 = homeAudit.buildChartGeometry(candles, [{ kind: "stop", price: 40 }, { kind: "tp", price: 400 }], {});
+  assert.equal(g2.hiddenLevels, 2);
+  assert.equal(homeAudit.hiddenLevelsLabel(2), "2 niveaux hors échelle");
+  assert.equal(homeAudit.hiddenLevelsLabel(0), "");
+  const items = homeAudit.buildLegendItems({ ok: true }, { source: "journal", stop: 40, tp: 101 }, g1.levels, g1.hiddenLevels);
+  assert.ok(items.some((i) => i.text === "1 niveau hors échelle"), JSON.stringify(items));
+  assert.match(rd("v190_home.js"), /api\.buildLegendItems\(sr, trade, drawn, geo\.ok \? geo\.hiddenLevels : 0\)/);
+});
+
+// ---------------------------------------------------------------- O1
+test("O1 — Journal : lecture de prism_v02_journal (clé réelle) en complément de prism_v03_positions", () => {
+  assert.equal(m.JOURNAL_KEY, "prism_v02_journal");
+  assert.equal(m.POS_KEY, "prism_v03_positions");
+  assert.doesNotMatch(rd("v190_live_trade.js"), /prism_v03_journal/);
+  const list = m.readOpenPositions({}, [
+    { id: "j1", instId: "SOL-USDT-SWAP", entry: 150, stop: 145, status: "ouvert" },
+    { id: "j2", instId: "XRP-USDT-SWAP", entry: 2, status: "cloture" },
+  ]);
+  assert.deepEqual(list.map((p) => p.instId), ["SOL-USDT-SWAP"]);
+  assert.equal(list[0].key, "jr:j1");
+});
+
+// ---------------------------------------------------------------- O2
+test("O2 — légende accueil : « Entrée (simulation) » seulement si une ligne d'entrée est réellement tracée", () => {
+  const sim = { source: "simulation", entry: null, stop: null, tp: null };
+  const none = homeAudit.buildLegendItems({ ok: true }, sim, [{ kind: "res" }, { kind: "sup" }], 0);
+  assert.ok(!none.some((i) => /Entrée/.test(i.text)), JSON.stringify(none));
+  const withEntry = homeAudit.buildLegendItems({ ok: true }, Object.assign({}, sim, { entry: 100 }), [{ kind: "res" }, { kind: "entry" }], 0);
+  assert.ok(withEntry.some((i) => i.text === "Entrée (simulation)"));
+  // entrée hors échelle : non tracée ⇒ pas dans la légende, mais mention « hors échelle »
+  const candles = wave(90, 100, 3);
+  const g = homeAudit.buildChartGeometry(candles, [{ kind: "entry", price: 10 }], {});
+  assert.equal(g.hiddenLevels, 1);
+  const hid = homeAudit.buildLegendItems({ ok: true }, Object.assign({}, sim, { entry: 10 }), g.levels, g.hiddenLevels);
+  assert.ok(!hid.some((i) => /Entrée/.test(i.text)));
+  assert.ok(hid.some((i) => i.text === "1 niveau hors échelle"));
+  const real = homeAudit.buildLegendItems({ ok: false }, { source: "journal", stop: 95 }, [{ kind: "entry" }, { kind: "stop" }], 0);
+  assert.deepEqual(real.map((i) => i.text), ["Entrée", "Stop-loss"]);
+  assert.doesNotMatch(rd("v190_home.js"), /if \(trade\) legend\.push/);
+});
+
+// ---------------------------------------------------------------- O3
+test("O3 — correlationByTime : rendements uniquement entre bougies espacées d'exactement 1 période", () => {
+  const H = 14400000;
+  const a = [], b = [];
+  for (let i = 0; i < 60; i++) {
+    const c = 100 + 3 * Math.sin(i / 3) + (i % 4) * 0.4;
+    a.push({ t: 1700000000000 + i * H, o: c, h: c + 1, l: c - 1, c, v: 1 });
+    b.push({ t: 1700000000000 + i * H, o: c, h: c + 1, l: c - 1, c: c * (1 + 0.001 * ((i * 7) % 5)), v: 1 });
+  }
+  const full = m.correlationByTime(a, b);
+  assert.equal(full.n, 59);
+  // bougie manquante dans b (indice 30) : le rendement qui saute 2 périodes est exclu des deux séries
+  const bGap = b.filter((_, i) => i !== 30);
+  const gap = m.correlationByTime(a, bGap);
+  assert.equal(gap.n, 57, "n=" + gap.n);
+  // vérification directe : Pearson sur les seuls rendements d'exactement 1 période, alignés par horodatage de fin
+  const rets1 = (c) => { const mp = new Map(); for (let i = 1; i < c.length; i++) if (c[i].t - c[i - 1].t === H) mp.set(c[i].t, c[i].c / c[i - 1].c - 1); return mp; };
+  const ra = rets1(a), rb = rets1(bGap);
+  const x = [], y = [];
+  for (const [t, r] of ra) if (rb.has(t)) { x.push(r); y.push(rb.get(t)); }
+  assert.equal(x.length, 57);
+  near(gap.corr, m.pearson(x, y), 1e-12);
+});

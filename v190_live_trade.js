@@ -5,7 +5,7 @@
  * (frais 0,12 % A/R inclus), cadre de risque PRISM (1 % / trade · 3 % cumulé · levier effectif ≤ 1×)
  * et contexte de marché descriptif.
  * 0 signal d'achat/vente, 0 conseil, 0 ordre, 0 clé API côté navigateur.
- * Lecture seule de prism_v03_positions / prism_v03_journal / prism_v02_macro (schéma inchangé).
+ * Lecture seule de prism_v03_positions / prism_v02_journal / prism_v02_macro (schéma inchangé).
  * Stockage propre v1.9 : clés prism_v190_* uniquement.
  */
 (function (root, factory) {
@@ -25,7 +25,7 @@
   const FRAME_NOTE = "Cadre PRISM : 1 % / trade · 3 % cumulé · levier effectif ≤ 1×";
   const PREFS_KEY = "prism_v190_prefs";
   const POS_KEY = "prism_v03_positions";
-  const JOURNAL_KEY = "prism_v03_journal";
+  const JOURNAL_KEY = "prism_v02_journal"; // O1 : clé réelle du Journal PRISM (app.js)
   const MACRO_KEY = "prism_v02_macro";
   const TIMEFRAMES = Object.freeze(["15m", "1H", "4H", "1D"]);
   const TF_LABELS = Object.freeze({ "15m": "15 min", "1H": "1 h", "4H": "4 h", "1D": "1 jour" });
@@ -50,6 +50,7 @@
   const MIN_CORR_RETURNS = 10;
   const HIGH_CORR = 0.7;
   const SIM_LABEL = "Simulation pédagogique";
+  const STOP_INVALID_LABEL = "Stop invalide (mauvais côté)";
   const COST_NOTE = "Écart net frais 0,12 % A/R estimés inclus ; glissement, funding et gaps non inclus (la perte réelle peut dépasser l'estimation).";
   const MANDATORY_NOTICES = Object.freeze([
     "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu'à la totalité du capital.",
@@ -125,7 +126,7 @@
     };
   }
   /**
-   * positionsMap : objet prism_v03_positions ; journalList : tableau prism_v03_journal.
+   * positionsMap : objet prism_v03_positions ; journalList : tableau prism_v02_journal.
    * Les entrées du journal marquées « ouvert » qui portent un prix d'entrée numérique sont ajoutées
    * si aucune position du même actif n'existe déjà.
    */
@@ -490,7 +491,20 @@
   /** Corrélation de Pearson des rendements simples sur bougies de même horodatage. */
   function correlationByTime(a, b) {
     const ca = cleanCandles(a), cb = cleanCandles(b);
-    const rets = (c) => { const m = new Map(); for (let i = 1; i < c.length; i++) if (c[i - 1].c > 0) m.set(c[i].t, c[i].c / c[i - 1].c - 1); return m; };
+    // O3 : période = plus petit écart strictement positif observé sur les deux séries ; seuls les rendements
+    // entre deux bougies espacées d'exactement 1 période sont retenus (bougie manquante ⇒ rendement ignoré).
+    const infer = (c) => { let p = null; for (let i = 1; i < c.length; i++) { const d = c[i].t - c[i - 1].t; if (d > 0 && (p === null || d < p)) p = d; } return p; };
+    const pa = infer(ca), pb = infer(cb);
+    const period = pa === null ? pb : (pb === null ? pa : Math.min(pa, pb));
+    const rets = (c) => {
+      const m = new Map();
+      for (let i = 1; i < c.length; i++) {
+        if (!(c[i - 1].c > 0)) continue;
+        if (period !== null && Math.abs((c[i].t - c[i - 1].t) - period) > period * 1e-6) continue;
+        m.set(c[i].t, c[i].c / c[i - 1].c - 1);
+      }
+      return m;
+    };
     const ra = rets(ca), rb = rets(cb);
     const x = [], y = [];
     for (const [t, r] of ra.entries()) if (rb.has(t)) { x.push(r); y.push(rb.get(t)); }
@@ -585,6 +599,45 @@
     return (n > 0 ? "+" : "−") + fmtNum(Math.abs(n), 2) + " USDC";
   }
 
+  /**
+   * R1 — Libellé de la distance au stop. Si le stop est du mauvais côté de l'entrée
+   * (Long : stop ≥ entrée ; Short : stop ≤ entrée), on n'affiche jamais de distance : « Stop invalide (mauvais côté) ».
+   * prefix : « Stop à » (carte accueil) ou "" (thermomètre, valeur seule).
+   */
+  function stopDistanceLabel(stopInfo, prefix) {
+    const st = stopInfo || {};
+    if (!st.hasStop) return "Aucun stop enregistré";
+    if (st.stopOnCorrectSide !== true) return STOP_INVALID_LABEL;
+    if (st.crossed) return "Stop atteint / franchi";
+    const d = toNum(st.distFromPricePct);
+    if (d === null) return "—";
+    return (prefix ? prefix + " " : "") + fmtNum(d, 2) + " %";
+  }
+
+  function fmtHmParis(ms) {
+    const n = toNum(ms);
+    if (n === null) return "";
+    try { return new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" }).format(new Date(n)); } catch (_) { return ""; }
+  }
+
+  /**
+   * R2 — Fraîcheur des données publiques OKX.
+   * items : [{ hasData, receivedAt, failed }] — receivedAt = heure de la dernière réception RÉUSSIE de cette donnée.
+   * Si au moins un appel a échoué alors qu'une ancienne donnée est conservée ⇒ stale, avec l'horodatage
+   * de la plus ancienne donnée conservée non actualisée (« Données non actualisées depuis HH:MM », heure de Paris).
+   */
+  function freshnessStatus(items) {
+    const list = (Array.isArray(items) ? items : []).filter((x) => x && typeof x === "object");
+    const kept = list.filter((x) => x.hasData && toNum(x.receivedAt) !== null);
+    const stale = kept.filter((x) => x.failed === true);
+    if (stale.length) {
+      const since = Math.min.apply(null, stale.map((x) => toNum(x.receivedAt)));
+      return { stale: true, since, lastSuccessAt: since, text: "Données non actualisées depuis " + fmtHmParis(since) };
+    }
+    const last = kept.length ? Math.max.apply(null, kept.map((x) => toNum(x.receivedAt))) : null;
+    return { stale: false, since: null, lastSuccessAt: last, text: "" };
+  }
+
   const api = {
     VERSION, FEE_RT_RATE, PRISM_RISK_PER_TRADE, PRISM_RISK_CUMUL, FRAME_NOTE, PREFS_KEY, POS_KEY, JOURNAL_KEY, MACRO_KEY,
     TIMEFRAMES, TF_LABELS, TF_MS, ASSETS, PIVOT_K, SIM_LABEL, COST_NOTE, MANDATORY_NOTICES, HIGH_CORR,
@@ -594,6 +647,7 @@
     computeAtr, findFractalPivots, computeVwap, computeVolumeZone, roundStep, roundLevelsNear, countTests, computeSupportResistance,
     computePositionThermometer, computeRiskFrame, buildPositionBar,
     pearson, correlationByTime, upcomingWindows, fmtParis,
+    STOP_INVALID_LABEL, stopDistanceLabel, fmtHmParis, freshnessStatus,
     fmtNum, fmtPx, fmtSignedPct, fmtUsdc, fmtSignedUsdc,
   };
 
@@ -604,7 +658,8 @@
       sim: { instId: "BTC-USDT-SWAP", side: "LONG", entry: "", stop: "", tp: "", sizeUsdc: "" },
       simOpen: false,
     };
-    const data = { candles: {}, live: {}, fetchedAt: null, loading: false, error: null };
+    // R2 : liveAt / candlesAt = heure de dernière réception RÉUSSIE par donnée ; *Fail = dernier appel en échec.
+    const data = { candles: {}, live: {}, liveAt: {}, candlesAt: {}, liveFail: {}, candlesFail: {}, lastAttemptAt: null, loading: false, error: null };
     const esc = api.esc;
     function store() { try { return window.localStorage; } catch (_) { return null; } }
     const prefs = api.readPrefs(store());
@@ -659,17 +714,22 @@
       jp.forEach((p) => insts.add(p.instId));
       const key = [...insts].sort().join(",") + "|" + S.tf;
       if (data.loading) return;
-      if (!force && key === lastLoadKey && data.fetchedAt && Date.now() - data.fetchedAt < 25000) return;
+      if (!force && key === lastLoadKey && data.lastAttemptAt && Date.now() - data.lastAttemptAt < 25000) return;
       data.loading = true;
       const jobs = [];
+      const putCandles = (k) => (c) => {
+        if (c.length) { data.candles[k] = c; data.candlesAt[k] = Date.now(); data.candlesFail[k] = false; }
+        else data.candlesFail[k] = true; // réponse vide : ancienne donnée conservée, horodatage inchangé
+      };
       for (const id of insts) {
-        jobs.push(loadLive(id).then((v) => { if (v) data.live[id] = v; }).catch(() => {}));
-        jobs.push(loadCandles(id, S.tf).then((c) => { if (c.length) { data.candles[id + "|" + S.tf] = c; } }).catch(() => {}));
-        if (S.tf !== "4H") jobs.push(loadCandles(id, "4H").then((c) => { if (c.length) data.candles[id + "|4H"] = c; }).catch(() => {}));
+        jobs.push(loadLive(id).then((v) => { if (v) { data.live[id] = v; data.liveAt[id] = Date.now(); data.liveFail[id] = false; } else data.liveFail[id] = true; })
+          .catch(() => { data.liveFail[id] = true; }));
+        jobs.push(loadCandles(id, S.tf).then(putCandles(id + "|" + S.tf)).catch(() => { data.candlesFail[id + "|" + S.tf] = true; }));
+        if (S.tf !== "4H") jobs.push(loadCandles(id, "4H").then(putCandles(id + "|4H")).catch(() => { data.candlesFail[id + "|4H"] = true; }));
       }
       await Promise.allSettled(jobs);
       data.loading = false;
-      data.fetchedAt = Date.now();
+      data.lastAttemptAt = Date.now();
       lastLoadKey = key;
       data.error = !data.live[sel.instId] && !(data.candles[sel.instId + "|" + S.tf] || []).length ? "Données publiques OKX indisponibles pour le moment." : null;
       rerenderBody();
@@ -723,6 +783,15 @@
       const capital = api.toNum(S.capital);
       const th = api.computePositionThermometer(sel, live, atrAbs, capital);
 
+      // R2 : fraîcheur réelle des données affichées (prix live + bougies de l'actif suivi)
+      const fr = api.freshnessStatus([
+        { hasData: !!liveObj, receivedAt: data.liveAt[sel.instId], failed: data.liveFail[sel.instId] === true },
+        { hasData: candles.length > 0, receivedAt: data.candlesAt[sel.instId + "|" + tf], failed: data.candlesFail[sel.instId + "|" + tf] === true },
+      ]);
+      const freshHtml = fr.stale
+        ? ' · <strong class="v190-stale">' + esc(fr.text) + ' (Paris)</strong>'
+        : (fr.lastSuccessAt ? ' · actualisé ' + esc(fmtTimeParis(fr.lastSuccessAt)) + ' (Paris)' : '');
+
       // Cadre de risque : positions du Journal ; la simulation s'y ajoute si elle est affichée et complète
       const priceByInst = {};
       for (const [k, v] of Object.entries(data.live)) priceByInst[k] = v.price;
@@ -733,7 +802,7 @@
       const head = '<div class="v180-src">Actif suivi : <strong>' + esc(sel.symbol) + '</strong> · ' + esc(sel.side === "SHORT" ? "Short" : "Long") +
         ' · <span class="v190-tag' + (isSim ? " sim" : "") + '">' + esc(isSim ? api.SIM_LABEL : "Position du Journal") + '</span>' +
         ' · Prix ' + (live === null ? '<strong>Donnée indisponible</strong>' : '<strong>' + esc(api.fmtPx(live)) + '</strong> (' + esc(priceSrc) + ')') +
-        (data.fetchedAt ? ' · actualisé ' + esc(fmtTimeParis(data.fetchedAt)) + ' (Paris)' : '') + '</div>' +
+        freshHtml + '</div>' +
         (data.error ? '<div class="v170-banner info" style="display:block;margin-top:8px;">' + esc(data.error) + '</div>' : '');
 
       // Supports / résistances
@@ -752,8 +821,9 @@
         k.push('<div class="v190-kpi"><span>Écart brut depuis l\'entrée</span><strong class="' + (th.grossPct > 0 ? "pos" : th.grossPct < 0 ? "neg" : "") + '">' + esc(api.fmtSignedPct(th.grossPct)) + '</strong><small>entrée ' + esc(api.fmtPx(th.entry)) + ' → prix ' + esc(api.fmtPx(th.price)) + '</small></div>');
         k.push('<div class="v190-kpi"><span>Écart net (frais 0,12 % A/R inclus)</span><strong class="' + (th.netPct > 0 ? "pos" : th.netPct < 0 ? "neg" : "") + '">' + esc(api.fmtSignedPct(th.netPct)) + '</strong><small>' + (th.netUsdc === null ? 'taille non renseignée' : esc(priv(api.fmtSignedUsdc(th.netUsdc))) + ' · frais estimés ' + esc(priv(api.fmtUsdc(th.feesUsdc)))) + '</small></div>');
         if (th.stop.hasStop) {
-          k.push('<div class="v190-kpi' + (th.stop.crossed ? " alert" : "") + '"><span>Distance restante jusqu\'au stop</span><strong>' + (th.stop.crossed ? 'Stop atteint / franchi' : esc(api.fmtNum(th.stop.distFromPricePct, 2)) + ' %') + '</strong><small>stop ' + esc(api.fmtPx(th.stop.stop)) + (th.stop.distFromPriceAtr !== null ? ' · ' + esc(api.fmtNum(th.stop.distFromPriceAtr, 1)) + '× ATR ' + esc(tf) : '') + '</small></div>');
-          k.push('<div class="v190-kpi' + (th.stop.riskAbovePerTrade === true ? " alert" : "") + '"><span>Risque réel au stop (frais inclus)</span><strong>' + (th.stop.riskUsdc === null ? (th.stop.stopOnCorrectSide ? 'Taille non renseignée' : 'Stop côté opposé') : esc(priv(api.fmtUsdc(th.stop.riskUsdc)))) + '</strong><small>' + (th.stop.riskPctOfCapital === null ? (capital === null || !(capital > 0) ? 'capital non renseigné' : '—') : esc(api.fmtNum(th.stop.riskPctOfCapital, 2)) + ' % du capital · limite 1 % / trade') + '</small></div>');
+          const stopBad = th.stop.stopOnCorrectSide !== true;
+          k.push('<div class="v190-kpi' + (th.stop.crossed || stopBad ? " alert" : "") + '"><span>' + (stopBad ? 'Stop enregistré' : 'Distance restante jusqu\'au stop') + '</span><strong>' + esc(api.stopDistanceLabel(th.stop)) + '</strong><small>stop ' + esc(api.fmtPx(th.stop.stop)) + (th.stop.distFromPriceAtr !== null ? ' · ' + esc(api.fmtNum(th.stop.distFromPriceAtr, 1)) + '× ATR ' + esc(tf) : '') + '</small></div>');
+          k.push('<div class="v190-kpi' + (th.stop.riskAbovePerTrade === true ? " alert" : "") + '"><span>Risque réel au stop (frais inclus)</span><strong>' + (th.stop.riskUsdc === null ? (th.stop.stopOnCorrectSide ? 'Taille non renseignée' : api.STOP_INVALID_LABEL) : esc(priv(api.fmtUsdc(th.stop.riskUsdc)))) + '</strong><small>' + (th.stop.riskPctOfCapital === null ? (capital === null || !(capital > 0) ? 'capital non renseigné' : '—') : esc(api.fmtNum(th.stop.riskPctOfCapital, 2)) + ' % du capital · limite 1 % / trade') + '</small></div>');
         } else {
           k.push('<div class="v190-kpi"><span>Distance restante jusqu\'au stop</span><strong>Aucun stop enregistré</strong><small>risque au stop non calculable</small></div>');
         }
