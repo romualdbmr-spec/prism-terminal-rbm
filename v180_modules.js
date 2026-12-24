@@ -631,7 +631,8 @@
         banners.push('<div class="v170-banner warn" style="display:block;margin-top:10px;"><strong>Perte maximale saisie &gt; 1 % du capital</strong> — ' + esc(priv(fmtUsdc(r.maxLossUsdc))) + ' représente ' + esc(num(r.lossShareOfCapitalPct, 2)) + ' % du capital ' + esc(priv(fmtUsdc(r.capitalUsdc))) + ' (limite 1 % / trade = ' + esc(priv(fmtUsdc(r.riskPerTradeLimitUsdc))) + ').</div>');
       }
       // Ligne verte uniquement si levier saisi ≤ 1×, capital connu et levier effectif ≤ 1×
-      const inFrame = !r.leverageAbovePrism && r.capitalMissing === false && r.effectiveLeverageAbovePrism === false;
+      // O6 : ligne verte masquée aussi si la perte maximale saisie dépasse 1 % du capital
+      const inFrame = !r.leverageAbovePrism && r.capitalMissing === false && r.effectiveLeverageAbovePrism === false && r.lossAbovePerTradeFrame !== true;
       if (inFrame) {
         banners.push('<div class="v180-ok-line">✓ Levier ' + esc(num(r.leverage, 1)) + '× — dans le cadre PRISM (≤ 1×) · levier effectif ' + esc(num(r.effectiveLeverage, 2)) + '×</div>');
       }

@@ -297,7 +297,7 @@ test("Conformité v1.8 : 0 signal, vocabulaire « estimé », mentions obligatoi
   assert.deepEqual([...m.MANDATORY_NOTICES], [...core.MANDATORY_NOTICES]);
   const html = rd("index.html");
   for (const n of core.MANDATORY_NOTICES) assert.ok(html.includes(n), "mention manquante : " + n);
-  assert.match(html, /v180_modules\.js\?v=1\.8\.0/);
+  assert.match(html, /v180_modules\.js\?v=1\.9\.0/);
   assert.match(html, /v170_ui\.css\?v=1\.8\.0/);
   const ui = rd("v170_ui.js");
   assert.match(ui, /getMarketInfo180/);
@@ -326,7 +326,7 @@ test("R1 Seuil de Sommeil : sonde perte 5 000 / ATR 0,05 % / 1× ATR → taille 
   const src = rd("v180_modules.js");
   assert.match(src, /Levier effectif &gt; 1× \(limite PRISM\)/);
   // la ligne verte n'est affichée que si capital connu ET levier effectif ≤ 1× ET levier saisi ≤ 1×
-  assert.match(src, /const inFrame = !r\.leverageAbovePrism && r\.capitalMissing === false && r\.effectiveLeverageAbovePrism === false;/);
+  assert.match(src, /const inFrame = !r\.leverageAbovePrism && r\.capitalMissing === false && r\.effectiveLeverageAbovePrism === false && r\.lossAbovePerTradeFrame !== true;/);
   assert.match(src, /if \(inFrame\) \{/);
 });
 
