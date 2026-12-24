@@ -569,10 +569,11 @@ body.v170-active.v170-show-classic #v170Shell .v170-mobile-bar {
   border: 1px solid transparent;
 }
 
+/* R5 : palette neutre (cyan / gris / indigo), aucun ton rouge/ambre/vert directionnel. */
 .v170-hm-cell.compression {
-  background: var(--v17-warn-soft);
-  border-color: rgba(245, 158, 11, 0.45);
-  color: var(--v17-warn);
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.40);
+  color: #CBD5E1;
 }
 
 .v170-hm-cell.neutral {
@@ -582,9 +583,9 @@ body.v170-active.v170-show-classic #v170Shell .v170-mobile-bar {
 }
 
 .v170-hm-cell.expansion {
-  background: var(--v17-danger-soft);
-  border-color: rgba(239, 68, 68, 0.45);
-  color: var(--v17-danger);
+  background: rgba(99, 102, 241, 0.16);
+  border-color: rgba(129, 140, 248, 0.45);
+  color: #A5B4FC;
 }
 
 .v170-hm-cell small {

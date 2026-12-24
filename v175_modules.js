@@ -21,7 +21,7 @@
 
   function esc(s) {
     return String(s === undefined || s === null ? "" : s)
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
   function privacy() {
     try { return localStorage.getItem("prism_v170_privacy_mode") === "1"; } catch (_) { return false; }
@@ -37,6 +37,13 @@
     if (signed) return (v > 0 ? "+" : v < 0 ? "−" : "") + s + " €";
     return (v < 0 ? "−" : "") + s + " €";
   }
+  // R1 : le Crash-Test de la Nuit est libellé en USDC (cohérent avec le reste du terminal).
+  function usdcSigned(v) {
+    if (privacy()) return "•••• USDC";
+    if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+    const s = num(Math.abs(v), Math.abs(v) < 100 && Math.abs(v) % 1 ? 2 : 0);
+    return (v > 0 ? "+" : v < 0 ? "−" : "") + s + " USDC";
+  }
   function usdc(v) {
     if (privacy()) return "•••• USDC";
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
@@ -46,11 +53,34 @@
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
     return num(v, d === undefined ? 2 : d) + " %";
   }
-  function readPositions() {
+  function readKeyMap(key) {
     try {
-      const p = JSON.parse(localStorage.getItem(POS_KEY) || "{}");
+      const p = JSON.parse(localStorage.getItem(key) || "{}");
       return p && typeof p === "object" && !Array.isArray(p) ? p : {};
     } catch (_) { return {}; }
+  }
+  function readPositions() {
+    const p = readKeyMap(POS_KEY);
+    const out = {};
+    for (const [k, v] of Object.entries(p)) { if (!(v && v.isDemo)) out[k] = v; }
+    return out;
+  }
+  // B2 : l'exemple fictif chargé vit dans un espace séparé.
+  function readDemoPositions() { return readKeyMap("prism_v175_lucas_demo_positions"); }
+
+  // B3 : prix courants (live OKX ou repli signalé), identiques à ceux de l'onglet Analyses.
+  function currentPrices() {
+    const ui = window.PrismV170UI;
+    if (ui && typeof ui.getPricesAndAtrForPositions === "function") {
+      try { return ui.getPricesAndAtrForPositions().pricesByInst || {}; } catch (_) {}
+    }
+    const out = {};
+    const c = core();
+    if (c) {
+      const snap = c.getFallbackMarketSnapshot();
+      for (const a of c.WATCHLIST) { const m = snap.assets[a.instId]; if (m && Number.isFinite(m.price)) out[a.instId] = m.price; }
+    }
+    return out;
   }
   function readFomo() {
     try { return JSON.parse(localStorage.getItem(FOMO_KEY) || "{}") || {}; } catch (_) { return {}; }
@@ -165,28 +195,34 @@
   function nightData() {
     const map = readPositions();
     const useDemo = Object.keys(map).length === 0;
-    const src = useDemo ? core().getLucasDemoPositions() : map;
-    return { useDemo, res: core().simulateNightCrashTest(src, S.nightShock, {}) };
+    const demoStored = readDemoPositions();
+    const src = useDemo ? (Object.keys(demoStored).length ? demoStored : core().getLucasDemoPositions()) : map;
+    const pricesByInst = currentPrices();
+    return { useDemo, pricesByInst, res: core().simulateNightCrashTest(src, S.nightShock, { pricesByInst }) };
   }
 
   function nightBody() {
-    const { useDemo, res } = nightData();
+    const { useDemo, res, pricesByInst } = nightData();
+    const fromCurrent = res.items.length > 0 && res.items.every((it) => Number.isFinite(Number(pricesByInst[it.instId])) && Number(pricesByInst[it.instId]) > 0);
     const rows = res.items.map((it) => [
       '<div class="v170-pos-card v175-night-row">',
       '<span><strong>' + esc(it.instId.replace("-USDT-SWAP", "")) + '</strong> (' + esc(it.side) + ') · Prix simulé : ' + esc(num(it.shockedPrice, it.shockedPrice < 10 ? 3 : 2)) + ' $</span>',
-      '<span>Distance au stop : <strong>' + (it.stopCrossed ? "stop franchi" : pct(it.distStopPct)) + '</strong></span>',
+      '<span>Distance au stop : <strong>' + (it.stopInvalid ? "stop invalide (mauvais côté)" : it.stopCrossed ? "stop franchi" : pct(it.distStopPct)) + '</strong></span>',
       '<span>Distance liquidation : <strong>' + (it.code === "interrupted" ? "seuil franchi" : pct(it.distLiqPct)) + '</strong></span>',
       '<span class="v170-badge neutral">' + esc(it.status) + '</span>',
-      '<strong>' + eur(it.pnl, true) + '</strong>',
+      '<strong>' + usdcSigned(it.pnl) + '</strong>',
       '</div>',
     ].join("")).join("");
     return [
-      '<div class="v175-demo-strip"><span>Impact estimé total : <strong>' + eur(res.totalPnl, true) + '</strong></span>',
+      '<div class="v175-demo-strip"><span>Impact estimé total : <strong>' + usdcSigned(res.totalPnl) + '</strong></span>',
       '<span>Choc : <strong>' + (res.shockPct > 0 ? "+" : res.shockPct < 0 ? "−" : "") + Math.abs(res.shockPct) + ' %</strong></span>',
       '<span>' + res.count + ' position(s) · ' + res.stoppedCount + ' stop touché · ' + res.interruptedCount + ' seuil de maintenance franchi</span>',
       useDemo ? '<span class="v170-badge neutral">Exemple fictif (Lucas) — aucune position enregistrée</span>' : '',
+      '<span class="v170-badge neutral">' + (fromCurrent ? "Choc appliqué au prix courant de chaque actif" : "Prix courant indisponible pour au moins un actif : repli sur son prix d'entrée") + '</span>',
       '</div>',
       rows,
+      '<p class="v170-card-short" style="margin-top:8px;">' + esc(res.stopHypothesis || core().NIGHT_STOP_HYPOTHESIS) + ' Montants en USDC.</p>',
+      res.invalidStopCount ? '<div class="v170-banner warn"><span>' + res.invalidStopCount + ' position(s) : Stop invalide (mauvais côté) — le stop n\'est pas pris en compte dans la simulation.</span></div>' : '',
       res.interruptedCount ? '<div class="v170-banner warn"><span>' + res.interruptedCount + ' position(s) : seuil de maintenance franchi — le calcul est interrompu pour ces positions (perte plafonnée à la marge, aucune extrapolation).</span></div>' : '',
     ].join("");
   }
@@ -364,10 +400,10 @@
   function drawCard() {
     const d = gatherCardData();
     const cv = document.createElement("canvas");
-    cv.width = 1200; cv.height = 760;
+    cv.width = 1200; cv.height = 850;
     const g = cv.getContext("2d");
-    g.fillStyle = "#0B1220"; g.fillRect(0, 0, 1200, 760);
-    g.strokeStyle = "#334155"; g.lineWidth = 2; g.strokeRect(24, 24, 1152, 712);
+    g.fillStyle = "#0B1220"; g.fillRect(0, 0, 1200, 850);
+    g.strokeStyle = "#334155"; g.lineWidth = 2; g.strokeRect(24, 24, 1152, 802);
     g.fillStyle = "#F1F5F9"; g.font = "700 40px -apple-system, Segoe UI, Roboto, sans-serif";
     g.fillText(core().MARKET_CARD_TITLE, 60, 92);
     g.fillStyle = "#94A3B8"; g.font = "400 22px -apple-system, Segoe UI, Roboto, sans-serif";
@@ -401,8 +437,10 @@
     g.fillText("Ensemble des actifs suivis — " + d.counts.join(" · "), 60, 636);
     g.fillText("Fraîcheur des données : " + (d.degraded ? "état dégradé — API publique OKX indisponible" : "actualisées à " + d.stamp + " (heure de Paris)"), 60, 658);
     g.strokeStyle = "#1E293B"; g.beginPath(); g.moveTo(60, 666); g.lineTo(1140, 666); g.stroke();
-    g.fillStyle = "#CBD5E1"; g.font = "600 20px -apple-system, Segoe UI, Roboto, sans-serif";
-    g.fillText(core().MARKET_CARD_FOOTER, 60, 700);
+    // B1 : les 4 mentions obligatoires, mot à mot, une par ligne.
+    const notices = core().MARKET_CARD_NOTICES || core().MANDATORY_NOTICES;
+    g.fillStyle = "#CBD5E1"; g.font = "600 19px -apple-system, Segoe UI, Roboto, sans-serif";
+    notices.forEach((n, i) => { g.fillText("• " + n, 60, 700 + i * 30); });
     return cv;
   }
 

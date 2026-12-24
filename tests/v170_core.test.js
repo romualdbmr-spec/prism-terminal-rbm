@@ -181,7 +181,9 @@ test("Vocabulaire et carte : « coût estimé d'aller-retour », titre « État 
     assert.equal(/\b(Victor|Paul|Inès|Aurèle|Astra)\b/.test(txt), false, "nom interne dans " + f);
   }
   assert.equal(core.MARKET_CARD_TITLE, "État observé du marché — PRISM");
-  assert.equal(core.MARKET_CARD_FOOTER, "Informatif et éducatif — 0 signal • 0 conseil en investissement — Non affilié à OKX");
+  // B1 : le pied de carte reprend mot à mot les 4 mentions obligatoires.
+  assert.deepEqual(core.MARKET_CARD_NOTICES, core.MANDATORY_NOTICES);
+  for (const n of core.MANDATORY_NOTICES) assert.ok(core.MARKET_CARD_FOOTER.includes(n));
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   assert.ok(html.includes("v175_modules.js"));
 });

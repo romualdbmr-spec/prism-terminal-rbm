@@ -1022,6 +1022,7 @@
     let total = 0;
     let interrupted = 0;
     let stopped = 0;
+    let invalidStops = 0;
     const items = list.map((p) => {
       const live = toNum(prices[p.instId]);
       const base = live !== null && live > 0 ? live : p.entry;
@@ -1033,7 +1034,9 @@
         liqPx = adverseDown ? p.entry * (1 - frac) : p.entry * (1 + frac);
       }
       const liqHit = liqPx !== null && (adverseDown ? shocked <= liqPx : shocked >= liqPx);
-      const stopHit = !liqHit && p.stop !== null && (adverseDown ? shocked <= p.stop : shocked >= p.stop);
+      // R2 : un stop placé du mauvais côté du prix d'entrée (LONG : stop ≥ entrée ; SHORT : stop ≤ entrée) est invalide.
+      const stopInvalid = p.stop !== null && (adverseDown ? p.stop >= p.entry : p.stop <= p.entry);
+      const stopHit = !liqHit && !stopInvalid && p.stop !== null && (adverseDown ? shocked <= p.stop : shocked >= p.stop);
       let pnl = null;
       let status = "En cours";
       let code = "open";
@@ -1051,14 +1054,23 @@
       } else if (p.size !== null) {
         pnl = ((adverseDown ? shocked - p.entry : p.entry - shocked) / p.entry) * p.size;
         if (p.margin !== null && pnl < -p.margin) pnl = -p.margin;
+        if (stopInvalid) {
+          status = STOP_INVALID_LABEL + " — non pris en compte dans la simulation";
+          code = "stop_invalid";
+          invalidStops++;
+        }
+      } else if (stopInvalid) {
+        status = STOP_INVALID_LABEL + " — non pris en compte dans la simulation";
+        code = "stop_invalid";
+        invalidStops++;
       }
       if (pnl !== null) total += pnl;
       const distStopPct = p.stop !== null && shocked > 0 ? (Math.abs(shocked - p.stop) / shocked) * 100 : null;
       const distLiqPct = liqPx !== null && shocked > 0 ? (Math.abs(shocked - liqPx) / shocked) * 100 : null;
-      const stopCrossed = p.stop !== null && (adverseDown ? shocked <= p.stop : shocked >= p.stop);
+      const stopCrossed = !stopInvalid && p.stop !== null && (adverseDown ? shocked <= p.stop : shocked >= p.stop);
       return {
         instId: p.instId, side: p.side, basePrice: base, shockedPrice: shocked,
-        stop: p.stop, liq: liqPx, distStopPct, distLiqPct, stopCrossed,
+        stop: p.stop, liq: liqPx, distStopPct: stopInvalid ? null : distStopPct, distLiqPct, stopCrossed, stopInvalid,
         pnl, status, code, isDemo: p.isDemo,
       };
     });
@@ -1069,6 +1081,8 @@
       totalPnl: total,
       interruptedCount: interrupted,
       stoppedCount: stopped,
+      invalidStopCount: invalidStops,
+      stopHypothesis: NIGHT_STOP_HYPOTHESIS,
       badge: "Simulation locale",
     };
   }
@@ -1130,7 +1144,65 @@
   }
 
   const MARKET_CARD_TITLE = "État observé du marché — PRISM";
-  const MARKET_CARD_FOOTER = "Informatif et éducatif — 0 signal • 0 conseil en investissement — Non affilié à OKX";
+  // B1 (audit pré-publication) : le pied de la carte PNG reprend mot à mot les 4 mentions obligatoires.
+  const MARKET_CARD_NOTICES = MANDATORY_NOTICES;
+  const MARKET_CARD_FOOTER = MANDATORY_NOTICES.join(" · ");
+  const NIGHT_STOP_HYPOTHESIS = "Hypothèse : exécution exacte au stop (hors gap ou glissement nocturne).";
+  const STOP_INVALID_LABEL = "Stop invalide (mauvais côté)";
+
+  // B2 (audit pré-publication) : exemple fictif « Lucas » isolé dans un espace de stockage séparé.
+  const LUCAS_DEMO_POS_KEY = "prism_v175_lucas_demo_positions";
+  const LUCAS_DEMO_JOURNAL_KEY = "prism_v175_lucas_demo_journal";
+
+  function isDemoEntry(x) { return Boolean(x && typeof x === "object" && x.isDemo); }
+  function cloneJson(x) { return JSON.parse(JSON.stringify(x === undefined ? null : x)); }
+
+  /** Retire toute entrée isDemo d'une carte de positions réelles (sans modifier les autres). */
+  function stripDemoPositions(map) {
+    const out = {};
+    const demo = {};
+    if (map && typeof map === "object" && !Array.isArray(map)) {
+      for (const [k, v] of Object.entries(map)) { if (isDemoEntry(v)) demo[k] = v; else out[k] = v; }
+    }
+    return { real: out, demo };
+  }
+
+  /**
+   * Charge l'exemple fictif : écrit UNIQUEMENT dans l'espace démo séparé.
+   * La carte des positions réelles est renvoyée strictement inchangée (aucun écrasement possible).
+   */
+  function loadLucasDemoIsolated(realMap) {
+    const demo = {};
+    for (const [k, v] of Object.entries(getLucasDemoPositions())) demo[k] = Object.assign({}, cloneJson(v), { isDemo: true });
+    const journal = getLucasDemoJournal().map((e) => Object.assign({}, cloneJson(e), { isDemo: true }));
+    return { real: cloneJson(realMap && typeof realMap === "object" ? realMap : {}), demo, journal };
+  }
+
+  /** Efface l'exemple fictif : vide uniquement l'espace démo ; les positions réelles restent intactes. */
+  function clearLucasDemoIsolated(realMap) {
+    return { real: cloneJson(realMap && typeof realMap === "object" ? realMap : {}), demo: {}, journal: [] };
+  }
+
+  /**
+   * Retrait d'une position affichée. Si la position affichée est démo, seul l'espace démo est modifié
+   * et cloudDelete vaut false (jamais d'appel cloud ni de tombstone).
+   */
+  function removeDisplayedPosition(instId, realMap, demoMap, demoShown) {
+    const id = String(instId || "");
+    const real = cloneJson(realMap && typeof realMap === "object" ? realMap : {});
+    const demo = cloneJson(demoMap && typeof demoMap === "object" ? demoMap : {});
+    if (demoShown && Object.prototype.hasOwnProperty.call(demo, id)) {
+      delete demo[id];
+      return { real, demo, cloudDelete: false, removedDemo: true };
+    }
+    if (Object.prototype.hasOwnProperty.call(real, id) && isDemoEntry(real[id])) {
+      delete real[id];
+      return { real, demo, cloudDelete: false, removedDemo: true };
+    }
+    const existed = Object.prototype.hasOwnProperty.call(real, id);
+    delete real[id];
+    return { real, demo, cloudDelete: existed, removedDemo: false };
+  }
 
   return {
     VERSION,
@@ -1170,6 +1242,15 @@
     ANTI_FOMO_ITEMS,
     MARKET_CARD_TITLE,
     MARKET_CARD_FOOTER,
+    MARKET_CARD_NOTICES,
+    NIGHT_STOP_HYPOTHESIS,
+    STOP_INVALID_LABEL,
+    LUCAS_DEMO_POS_KEY,
+    LUCAS_DEMO_JOURNAL_KEY,
+    stripDemoPositions,
+    loadLucasDemoIsolated,
+    clearLucasDemoIsolated,
+    removeDisplayedPosition,
     buildSousLaBougie,
     simulateNightCrashTest,
     summarizeAntiFomo,

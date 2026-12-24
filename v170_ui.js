@@ -89,7 +89,8 @@
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
   function parisNowStr() {
@@ -129,14 +130,73 @@
     return (v < 0 ? "−" : "") + str + " USDC";
   }
 
-  function readPositionsMap() {
+  // B2 : espace de stockage séparé pour l'exemple fictif « Lucas » (jamais mélangé aux positions réelles,
+  // jamais lu par la synchronisation cloud qui ne connaît que prism_v03_positions).
+  const DEMO_POS_KEY = "prism_v175_lucas_demo_positions";
+  const DEMO_JOURNAL_KEY = "prism_v175_lucas_demo_journal";
+
+  function readMapKey(key) {
     try {
-      const raw = localStorage.getItem(POS_STORAGE_KEY) || "{}";
-      const parsed = JSON.parse(raw);
+      const parsed = JSON.parse(localStorage.getItem(key) || "{}");
       return (parsed && typeof parsed === "object" && !Array.isArray(parsed)) ? parsed : {};
-    } catch (_) {
-      return {};
-    }
+    } catch (_) { return {}; }
+  }
+  function readListKey(key) {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) { return []; }
+  }
+  function writeKey(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) {}
+  }
+
+  /**
+   * Migration héritée : d'anciennes versions écrivaient l'exemple « Lucas » (isDemo) dans prism_v03_positions
+   * et prism_v03_journal. On déplace ces entrées vers l'espace démo séparé, sans toucher aux entrées réelles
+   * et sans aucun appel cloud ni tombstone.
+   */
+  function migrateLegacyDemo() {
+    const core = getCore170();
+    if (!core || typeof core.stripDemoPositions !== "function") return;
+    try {
+      const raw = readMapKey(POS_STORAGE_KEY);
+      const sp = core.stripDemoPositions(raw);
+      if (Object.keys(sp.demo).length > 0) {
+        const demo = Object.assign({}, sp.demo, readMapKey(DEMO_POS_KEY));
+        writeKey(DEMO_POS_KEY, demo);
+        localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(sp.real));
+      }
+      const j = readJournalList();
+      const dj = j.filter((e) => e && e.isDemo);
+      if (dj.length > 0) {
+        const ids = new Set(readListKey(DEMO_JOURNAL_KEY).map((e) => String(e && e.id)));
+        writeKey(DEMO_JOURNAL_KEY, readListKey(DEMO_JOURNAL_KEY).concat(dj.filter((e) => !ids.has(String(e.id)))));
+        localStorage.setItem(JOURNAL_STORAGE_KEY, JSON.stringify(j.filter((e) => !(e && e.isDemo))));
+      }
+    } catch (_) {}
+  }
+
+  function readDemoPositionsMap() { return readMapKey(DEMO_POS_KEY); }
+  function readDemoJournalList() { return readListKey(DEMO_JOURNAL_KEY); }
+
+  function readPositionsMap() {
+    const parsed = readMapKey(POS_STORAGE_KEY);
+    const out = {};
+    for (const [k, v] of Object.entries(parsed)) { if (!(v && v.isDemo)) out[k] = v; }
+    return out;
+  }
+
+  /** Positions affichées : les réelles si présentes ; sinon l'exemple fictif s'il est chargé (lecture seule démo). */
+  function isDemoShown() {
+    return Object.keys(readPositionsMap()).length === 0 && Object.keys(readDemoPositionsMap()).length > 0;
+  }
+  function readDisplayedPositionsMap() {
+    return isDemoShown() ? readDemoPositionsMap() : readPositionsMap();
+  }
+  function readDisplayedJournalList() {
+    const real = readJournalList().filter((e) => !(e && e.isDemo));
+    return readDemoJournalList().concat(real);
   }
 
   function writePositionsMap(map) {
@@ -176,39 +236,50 @@
   }
 
   function hasDemoPositions() {
-    const map = readPositionsMap();
-    return Object.values(map).some((p) => p && p.isDemo);
+    return Object.keys(readDemoPositionsMap()).length > 0 || readDemoJournalList().length > 0;
   }
 
   function loadLucasDemo() {
     const core = getCore170();
     if (!core) return;
-    const demoPos = core.getLucasDemoPositions();
-    const cur = readPositionsMap();
-    const merged = Object.assign({}, cur, demoPos);
-    writePositionsMap(merged);
-
-    const journal = readJournalList().filter((e) => !(e && e.isDemo));
-    const demoJ = core.getLucasDemoJournal();
-    writeJournalList(demoJ.concat(journal));
-
-    state.syncNotice = "Exemple fictif « Lucas » chargé (3 positions pédagogiques, 100 % local).";
+    migrateLegacyDemo();
+    const res = core.loadLucasDemoIsolated(readMapKey(POS_STORAGE_KEY));
+    // Écriture UNIQUEMENT dans l'espace démo séparé : prism_v03_positions / prism_v03_journal ne sont pas modifiés.
+    writeKey(DEMO_POS_KEY, res.demo);
+    writeKey(DEMO_JOURNAL_KEY, res.journal);
+    const realCount = Object.keys(readPositionsMap()).length;
+    state.syncNotice = realCount > 0
+      ? "Exemple fictif « Lucas » chargé dans un espace séparé (100 % local, jamais synchronisé). Vos " + realCount + " position(s) réelle(s) sont conservées intactes et restent affichées ; l'exemple s'affichera dès qu'aucune position réelle n'est enregistrée."
+      : "Exemple fictif « Lucas » chargé (3 positions pédagogiques, 100 % local, jamais synchronisé).";
     renderAll();
   }
 
   function clearLucasDemo() {
-    const cur = readPositionsMap();
-    const next = {};
-    for (const [k, v] of Object.entries(cur)) {
-      if (!(v && v.isDemo)) next[k] = v;
-    }
-    writePositionsMap(next);
-
-    const journal = readJournalList().filter((e) => !(e && e.isDemo));
-    writeJournalList(journal);
-
-    state.syncNotice = "Exemple fictif « Lucas » effacé.";
+    migrateLegacyDemo();
+    // Supprime UNIQUEMENT l'espace démo séparé ; les positions et le journal réels ne sont jamais touchés.
+    try { localStorage.removeItem(DEMO_POS_KEY); localStorage.removeItem(DEMO_JOURNAL_KEY); } catch (_) {}
+    state.syncNotice = "Exemple fictif « Lucas » effacé (vos positions réelles sont intactes).";
     renderAll();
+  }
+
+  /** Retrait d'une position affichée (démo : local uniquement, jamais de suppression cloud ni de tombstone). */
+  async function removePositionFromUi(instId) {
+    const core = getCore170();
+    const demoShown = isDemoShown();
+    const res = core.removeDisplayedPosition(instId, readMapKey(POS_STORAGE_KEY), readDemoPositionsMap(), demoShown);
+    if (res.removedDemo || !res.cloudDelete) {
+      if (demoShown) writeKey(DEMO_POS_KEY, res.demo);
+      else localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(res.real));
+      return { cloud: false };
+    }
+    const cs = getCloudSync();
+    if (cs && typeof cs.deletePosition === "function") {
+      try { await cs.deletePosition(instId); } catch (_) {}
+    }
+    const cur = readMapKey(POS_STORAGE_KEY);
+    delete cur[instId];
+    localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(cur));
+    return { cloud: true };
   }
 
   async function fetchJsonWithTimeout(url, timeoutMs) {
@@ -509,7 +580,7 @@
         '<tr data-v170-hm-row="' + esc(row.instId) + '" style="cursor:pointer;' + (isSel ? "outline:1px solid var(--v17-accent);" : "") + '">',
         '  <td><strong>' + esc(row.symbol) + '</strong> <span style="color:var(--v17-muted);font-size:12.5px;">' + esc(row.name) + '</span><div style="font-size:12px;color:var(--v17-muted);">' + esc(fmtPx(row.price)) + '</div></td>',
         cellsHtml,
-        '  <td><span class="v170-badge ' + esc(row.regime ? row.regime.tone : "neutral") + '">' + esc(row.regime ? row.regime.label : "Neutre") + '</span></td>',
+        '  <td><span class="v170-badge neutral">' + esc(row.regime ? row.regime.label : "Neutre") + '</span></td>',
         '</tr>',
       ].join("");
     }).join("");
@@ -570,7 +641,7 @@
       '    <p class="v170-card-short">' + esc(exp.kaufman.short) + '</p>',
       '    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px;">',
       '      <span class="v170-kpi-val">' + (m && m.kaufman && m.kaufman.pct !== null ? m.kaufman.pct + " %" : "—") + '</span>',
-      '      <span class="v170-badge ' + esc(m && m.kaufman ? m.kaufman.tone : "neutral") + '">' + esc(m && m.kaufman ? ((m.kaufman.reading2D && m.kaufman.reading2D.label) || m.kaufman.label) : "—") + '</span>',
+      '      <span class="v170-badge neutral">' + esc(m && m.kaufman ? ((m.kaufman.reading2D && m.kaufman.reading2D.label) || m.kaufman.label) : "—") + '</span>',
       '    </div>',
       '    <div class="v170-bar-track"><div class="v170-bar-fill" style="width:' + (m && m.kaufman && m.kaufman.pct !== null ? m.kaufman.pct : 0) + '%;"></div></div>',
       '    <div class="v170-kpi-sub">0 % = marché très haché · 100 % = parcours régulier · historique sur 20 barres</div>',
@@ -645,7 +716,8 @@
     const core170 = getCore170();
     if (!pane || !core160 || !core170) return;
 
-    const map = readPositionsMap();
+    const map = readDisplayedPositionsMap();
+    const demoShown = isDemoShown();
     const cap = readRiskCap();
     const mkt = getPricesAndAtrForPositions();
     const summary = core160.computePortfolioRiskSummary(map, {
@@ -681,13 +753,13 @@
           if (p.stopMissing) badges.push('<span class="v170-badge danger">⚠ Sans stop (risque non borné)</span>');
           if (p.stopWrongSide) badges.push('<span class="v170-badge danger">⚠ Stop du mauvais côté</span>');
           const rawPos = map[p.instId];
-          if (rawPos && rawPos.isDemo) badges.push('<span class="v170-badge info">Exemple fictif</span>');
+          if (demoShown || (rawPos && rawPos.isDemo)) badges.push('<span class="v170-badge info">Exemple fictif</span>');
 
           return [
             '<div class="v170-pos-card' + dangerCls + '">',
             '  <div class="v170-pos-top">',
             '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><strong>' + esc(p.instId.replace("-USDT-SWAP", "")) + '</strong> ' + badges.join(" ") + '</div>',
-            '    <button type="button" class="v170-btn sm danger-outline" data-v170-del-pos="' + esc(p.instId) + '">Clôturer / Retirer</button>',
+            '    <button type="button" class="v170-btn sm danger-outline" data-v170-del-pos="' + esc(p.instId) + '"' + (demoShown ? ' data-v170-del-demo="1"' : '') + '>Clôturer / Retirer</button>',
             '  </div>',
             '  <div class="v170-pos-meta">',
             '    <span>Entrée : <strong>' + esc(fmtPx(p.entry)) + '</strong></span>',
@@ -702,7 +774,7 @@
         }).join("");
 
     // Journal Ouvert / Clôturé
-    const journalAll = readJournalList();
+    const journalAll = readDisplayedJournalList();
     const jFiltered = core160.filterJournalEntries(journalAll, state.journalFilter);
     const jRows = jFiltered.items.length === 0
       ? '<p style="color:var(--v17-muted);font-size:13.5px;margin:8px 0 0;">Aucune entrée de journal dans ce filtre.</p>'
@@ -745,7 +817,7 @@
       '<div class="v170-grid-4">',
       '  <div class="v170-card"><h3 class="v170-card-title">Positions ouvertes</h3><p class="v170-card-short">Nombre de positions suivies localement ou via Cloud.</p><div class="v170-kpi-val">' + summary.count + '</div></div>',
       '  <div class="v170-card"><h3 class="v170-card-title">Exposition totale</h3><p class="v170-card-short">Somme des tailles exposées (marge × levier).</p><div class="v170-kpi-val">' + esc(fmtUsdc(summary.totalExposureUsdc, false)) + '</div><div class="v170-kpi-sub">Marge engagée : ' + esc(fmtUsdc(summary.totalMarginUsdc, false)) + '</div></div>',
-      '  <div class="v170-card"><h3 class="v170-card-title">Risque cumulé net</h3><p class="v170-card-short">Risque estimé frais 0,12 % A/R inclus (hors glissement &amp; funding).</p><div class="v170-kpi-val" style="color:' + (summary.overCap ? "var(--v17-danger)" : "var(--v17-ok)") + ';">' + esc(fmtUsdc(summary.totalRiskNetUsdc, false)) + '</div><div class="v170-kpi-sub">Dont frais A/R estimés : ' + esc(fmtUsdc(summary.totalFeesEstUsdc, false)) + '</div></div>',
+      '  <div class="v170-card"><h3 class="v170-card-title">Risque cumulé net</h3><p class="v170-card-short">Risque estimé si le stop est touché, frais estimés 0,12 % A/R inclus — hors glissement &amp; funding (comptés à part, comme estimations, dans la fiche Coût estimé d\'aller-retour ci-dessus).</p><div class="v170-kpi-val" style="color:' + (summary.overCap ? "var(--v17-danger)" : "var(--v17-ok)") + ';">' + esc(fmtUsdc(summary.totalRiskNetUsdc, false)) + '</div><div class="v170-kpi-sub">Dont frais A/R estimés : ' + esc(fmtUsdc(summary.totalFeesEstUsdc, false)) + '</div></div>',
       '  <div class="v170-card"><h3 class="v170-card-title">Corrélation directionnelle</h3><p class="v170-card-short">Répartition Long / Short de vos positions actives.</p><div class="v170-kpi-val">' + esc((summary.correlation && summary.correlation.dominantSide) ? (summary.correlation.concentrationPct + " % " + summary.correlation.dominantSide) : "Neutre") + '</div><div class="v170-kpi-sub">' + summary.longCount + ' LONG · ' + summary.shortCount + ' SHORT</div></div>',
       '</div>',
 
@@ -827,13 +899,7 @@
     pane.querySelectorAll("[data-v170-del-pos]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const instId = btn.dataset.v170DelPos;
-        const cs = getCloudSync();
-        if (cs && typeof cs.deletePosition === "function") {
-          try { await cs.deletePosition(instId); } catch (_) {}
-        }
-        const cur = readPositionsMap();
-        delete cur[instId];
-        writePositionsMap(cur);
+        await removePositionFromUi(instId);
         renderAll();
       });
     });
@@ -874,6 +940,15 @@
     pane.querySelectorAll("[data-v170-toggle-j]").forEach((b) => {
       b.addEventListener("click", () => {
         const id = b.dataset.v170ToggleJ;
+        const demoList = readDemoJournalList();
+        const dIdx = demoList.findIndex((x) => String(x.id || "") === id);
+        if (dIdx >= 0) {
+          const curD = core160.normalizeJournalStatus(demoList[dIdx].status);
+          demoList[dIdx].status = curD === "ouvert" ? "cloture" : "ouvert";
+          writeKey(DEMO_JOURNAL_KEY, demoList);
+          renderGuardPane();
+          return;
+        }
         const list = readJournalList();
         const idx = list.findIndex((x) => String(x.id || "") === id);
         if (idx >= 0) {
@@ -896,7 +971,7 @@
     const core170 = getCore170();
     if (!pane || !core160 || !core170) return;
 
-    const map = readPositionsMap();
+    const map = readDisplayedPositionsMap();
     const cap = readRiskCap();
     const mkt = getPricesAndAtrForPositions();
     const opts = { pricesByInst: mkt.pricesByInst, atrByInst: mkt.atrByInst, riskCapUsdc: cap };
@@ -1053,7 +1128,8 @@
       '    <span class="v170-badge danger">' + esc(spec.statusLabel) + '</span>',
       '  </div>',
       '  <p style="margin:14px 0 8px;font-size:14.5px;">' + esc(spec.statusDetail) + '</p>',
-      '  <div style="font-size:12.5px;color:var(--v17-muted);">Statut vérifié en lecture seule · Horodatage : <strong>' + esc(state.lastFetchParis !== "—" ? state.lastFetchParis : parisNowStr()) + '</strong></div>',
+      '  <div style="font-size:12.5px;color:var(--v17-muted);" id="v170BotStatusLine">Statut du bot : <strong>figé à l\'arrêt (bloqué depuis le 04/12/2026)</strong> · lecture seule</div>',
+      '  <div style="font-size:12.5px;color:var(--v17-muted);" id="v170BotMarketReadLine">Dernière lecture marché OKX (affichage du terminal, sans lien avec le statut du bot) : <strong>' + esc(state.lastFetchParis !== "—" ? state.lastFetchParis : "—") + '</strong></div>',
       '</div>',
 
       '<h2 style="font-size:16px;margin:0 0 12px;">Les 4 verrous du cadre de risque PRISM</h2>',
@@ -1178,6 +1254,11 @@
     setActiveTab,
     loadLucasDemo,
     clearLucasDemo,
+    removePositionFromUi,
+    migrateLegacyDemo,
+    getPricesAndAtrForPositions,
+    isDemoShown,
+    readDisplayedPositionsMap,
     refreshMarketData,
     renderAll,
   };
@@ -1195,7 +1276,43 @@
     }
   });
 
+  // B2 : garde-fou cloud — toute entrée isDemo résiduelle est déplacée hors de prism_v03_positions
+  // avant chaque synchronisation ou suppression cloud (ni push, ni tombstone pour l'exemple fictif).
+  function installCloudDemoGuard() {
+    const cs = getCloudSync();
+    if (!cs || cs.__prismDemoGuard) return;
+    cs.__prismDemoGuard = true;
+    ["syncNow", "syncPositionsNow", "pullPositionsFromCloud"].forEach((fn) => {
+      if (typeof cs[fn] !== "function") return;
+      const orig = cs[fn].bind(cs);
+      cs[fn] = function () { migrateLegacyDemo(); return orig.apply(null, arguments); };
+    });
+    ["pushPositionToCloud"].forEach((fn) => {
+      if (typeof cs[fn] !== "function") return;
+      const orig = cs[fn].bind(cs);
+      cs[fn] = function (instId, pos) {
+        if (pos && pos.isDemo) return Promise.resolve({ ok: false, reason: "demo_excluded" });
+        return orig(instId, pos);
+      };
+    });
+    ["deletePosition", "deletePositionFromCloud", "markPositionDeleted"].forEach((fn) => {
+      if (typeof cs[fn] !== "function") return;
+      const orig = cs[fn].bind(cs);
+      cs[fn] = function (instId) {
+        const id = String(instId || "").trim().toUpperCase();
+        const raw = readMapKey(POS_STORAGE_KEY);
+        if (raw[id] && raw[id].isDemo) {
+          return Promise.resolve({ ok: false, reason: "demo_excluded" });
+        }
+        return orig(instId);
+      };
+    });
+  }
+  installCloudDemoGuard();
+
+  migrateLegacyDemo();
   document.addEventListener("DOMContentLoaded", () => {
+    migrateLegacyDemo();
     mountShell();
     refreshMarketData();
   });
