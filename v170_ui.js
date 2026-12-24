@@ -472,6 +472,13 @@
         state.classicChart = !state.classicChart;
         document.body.classList.toggle("v170-show-classic", state.classicChart);
         renderHeader();
+        // v1.7.6 : repartir du haut de page à chaque bascule.
+        try { window.scrollTo(0, 0); } catch (_) {}
+        // Le graphique classique a été initialisé masqué (display:none) : forcer un recalcul de taille.
+        if (state.classicChart) {
+          try { window.dispatchEvent(new Event("resize")); } catch (_) {}
+          setTimeout(() => { try { window.dispatchEvent(new Event("resize")); } catch (_) {} }, 250);
+        }
       });
     }
     const themeBtn = document.getElementById("v170ThemeBtn");

@@ -778,7 +778,7 @@
 
     const brandMini = document.createElement("div");
     brandMini.className = "v141-space-brand";
-    brandMini.innerHTML = '<img src="logo-prism.svg" alt="" width="24" height="24"><span>PRISM <strong>v1.6.1</strong></span>';
+    brandMini.innerHTML = '<img src="logo-prism.svg" alt="" width="24" height="24"><span>PRISM <strong>v1.7</strong></span>';
 
     const spacesNav = document.createElement("nav");
     spacesNav.className = "v140-spaces-nav";

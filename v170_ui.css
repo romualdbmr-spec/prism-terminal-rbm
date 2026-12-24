@@ -51,6 +51,21 @@ body.v170-active.v170-show-classic #v170Shell .v170-tabs-wrap,
 body.v170-active.v170-show-classic #v170Shell .v170-mobile-bar {
   display: none !important;
 }
+/* v1.7.6 : en mode « Graphique complet », le shell v1.7 (min-height 100vh) restait haut d'un écran entier
+   alors que son contenu était masqué, et poussait le graphique classique #app sous la ligne de flottaison
+   → écran blanc sous l'en-tête (constaté sur iPad PWA le 24/12/2026). */
+body.v170-active.v170-show-classic #v170Shell {
+  min-height: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+/* v1.7.6 : PWA iPad/iPhone en plein écran (status-bar-style black-translucent + viewport-fit=cover) :
+   l'en-tête v1.7 passe sous la barre d'état. On réserve la zone sûre haute. */
+.v170-header {
+  padding-top: calc(12px + env(safe-area-inset-top, 0px));
+  padding-left: calc(24px + env(safe-area-inset-left, 0px));
+  padding-right: calc(24px + env(safe-area-inset-right, 0px));
+}
 
 #v170Shell {
   min-height: 100vh;
@@ -765,7 +780,12 @@ body.v170-active.v170-show-classic #v170Shell .v170-mobile-bar {
 
 @media (max-width: 820px) {
   #v170Shell { padding-bottom: 92px; }
-  .v170-header { padding: 10px 14px; }
+  .v170-header {
+    padding: 10px 14px;
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+    padding-left: calc(14px + env(safe-area-inset-left, 0px));
+    padding-right: calc(14px + env(safe-area-inset-right, 0px));
+  }
   .v170-brand-sub { display: none; }
   .v170-tabs-wrap { display: none; }
   .v170-main { padding: 0 14px; margin-top: 14px; }
