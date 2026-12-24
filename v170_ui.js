@@ -121,6 +121,13 @@
     return (v < 0 ? "−" : "") + abs + " %";
   }
 
+  /** v1.7.6 : classe de couleur d'une valeur signée — vert émeraude si strictement positive (constat descriptif, 0 signal). */
+  function signedToneCls(v) {
+    if (state.privacyMode) return "";
+    if (v === null || v === undefined || !Number.isFinite(Number(v))) return "";
+    return Number(v) > 0 ? "v170-pos-val" : (Number(v) < 0 ? "v170-neg-val" : "");
+  }
+
   function fmtUsdc(v, signed) {
     if (state.privacyMode) return "•••• USDC";
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
@@ -754,8 +761,8 @@
       : summary.items.map((p) => {
           const dangerCls = (p.leverageAboveLimit || p.stopMissing || p.stopWrongSide) ? " is-danger" : "";
           const badges = [
-            '<span class="v170-badge ' + (p.side === "LONG" ? "ok" : "warn") + '">' + esc(p.side) + '</span>',
-            '<span class="v170-badge ' + (p.leverageAboveLimit ? "danger" : "neutral") + '">' + (p.leverageAboveLimit ? "🔴 Levier " + p.leverage + "× — Levier > 1× (limite PRISM)" : "Levier " + p.leverage + "×") + '</span>',
+            '<span class="v170-badge ' + (p.side === "LONG" ? "info" : "warn") + '">' + esc(p.side) + '</span>',
+            '<span class="v170-badge ' + (p.leverageAboveLimit ? "danger" : ((!p.stopMissing && !p.stopWrongSide) ? "ok" : "neutral")) + '">' + (p.leverageAboveLimit ? "🔴 Levier " + p.leverage + "× — Levier > 1× (limite PRISM)" : "Levier " + p.leverage + "×") + '</span>',
           ];
           if (p.stopMissing) badges.push('<span class="v170-badge danger">⚠ Sans stop (risque non borné)</span>');
           if (p.stopWrongSide) badges.push('<span class="v170-badge danger">⚠ Stop du mauvais côté</span>');
@@ -1016,7 +1023,7 @@
       return [
         '<div class="v170-pos-card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">',
         '  <span><strong>' + esc(it.instId.replace("-USDT-SWAP", "")) + '</strong> (' + esc(it.side) + ') · Prix simulé : ' + esc(fmtPx(it.shockedPrice)) + '</span>',
-        '  <span><span class="v170-badge ' + cls + '">' + esc(it.statusLabel) + '</span> <strong>' + esc(fmtUsdc(it.simulatedPnlUsdc, true)) + '</strong></span>',
+        '  <span><span class="v170-badge ' + cls + '">' + esc(it.statusLabel) + '</span> <strong class="' + signedToneCls(it.simulatedPnlUsdc) + '">' + esc(fmtUsdc(it.simulatedPnlUsdc, true)) + '</strong></span>',
         '</div>',
       ].join("");
     }).join("");
@@ -1032,13 +1039,16 @@
       ].join("");
     }).join("");
 
-    const scoreColor = "var(--v17-accent)"; // couleur neutre (0 lecture type signal)
-    const criteriaCards = robustness.criteria.map((c) => [
-      '<div class="v170-pos-card" style="margin-bottom:0;">',
-      '  <div style="display:flex;justify-content:space-between;font-weight:700;margin-bottom:4px;"><span>' + esc(c.label) + '</span><span>' + c.score + ' / ' + c.max + '</span></div>',
+    const scoreColor = (robustness.score !== null && robustness.score >= 70) ? "var(--v17-ok)" : "var(--v17-accent)"; // v1.7.6 : vert émeraude si score élevé ≥ 70 (descriptif, 0 signal)
+    const criteriaCards = robustness.criteria.map((c) => {
+      const critOk = Number.isFinite(c.score) && Number.isFinite(c.max) && c.max > 0 && (c.score / c.max) >= 0.7;
+      return [
+      '<div class="v170-pos-card' + (critOk ? " v170-crit-ok" : "") + '" style="margin-bottom:0;">',
+      '  <div style="display:flex;justify-content:space-between;font-weight:700;margin-bottom:4px;"><span>' + esc(c.label) + (critOk ? ' <span class="v170-badge ok">✓ Validé</span>' : '') + '</span><span class="' + (critOk ? "v170-crit-score" : "") + '">' + c.score + ' / ' + c.max + '</span></div>',
       '  <div style="font-size:13px;color:var(--v17-muted);">' + esc(c.detail) + '</div>',
       '</div>',
-    ].join("")).join("");
+      ].join("");
+    }).join("");
 
     pane.innerHTML = [
       '<div class="v170-banner warn"><span><strong>' + esc(core170.STRESS_TEST_DISCLAIMER) + '</strong></span></div>',
@@ -1050,8 +1060,8 @@
       '  <div class="v170-shock-btns">' + presetHtml + '</div>',
       '  <input id="v170ShockSlider" class="v170-slider" type="range" min="-30" max="20" step="1" value="' + esc(state.shockPct) + '" aria-label="Amplitude du choc marché">',
       '  <div class="v170-grid-3" style="margin-top:14px;">',
-      '    <div class="v170-pos-card" style="margin:0;"><div style="font-size:12.5px;color:var(--v17-muted);">PnL cumulé simulé</div><div class="v170-kpi-val" style="font-size:22px;">' + esc(fmtUsdc(shockRes.totalSimulatedPnlUsdc, true)) + '</div></div>',
-      '    <div class="v170-pos-card" style="margin:0;"><div style="font-size:12.5px;color:var(--v17-muted);">Impact sur marge totale</div><div class="v170-kpi-val" style="font-size:22px;">' + esc(fmtPct(shockRes.marginImpactPct, true)) + '</div></div>',
+      '    <div class="v170-pos-card" style="margin:0;"><div style="font-size:12.5px;color:var(--v17-muted);">PnL cumulé simulé</div><div class="v170-kpi-val ' + signedToneCls(shockRes.totalSimulatedPnlUsdc) + '" style="font-size:22px;">' + esc(fmtUsdc(shockRes.totalSimulatedPnlUsdc, true)) + '</div></div>',
+      '    <div class="v170-pos-card" style="margin:0;"><div style="font-size:12.5px;color:var(--v17-muted);">Impact sur marge totale</div><div class="v170-kpi-val ' + signedToneCls(shockRes.marginImpactPct) + '" style="font-size:22px;">' + esc(fmtPct(shockRes.marginImpactPct, true)) + '</div></div>',
       '    <div class="v170-pos-card" style="margin:0;"><div style="font-size:12.5px;color:var(--v17-muted);">Issue des positions (N = ' + nTrades + ')</div><div style="font-size:15px;font-weight:700;margin-top:6px;">' + shockRes.openCount + ' en cours · ' + shockRes.stoppedCount + ' stop · ' + shockRes.liquidatedCount + ' liq.</div></div>',
       '  </div>',
       '  <div style="margin-top:12px;">' + shockRows + '</div>',

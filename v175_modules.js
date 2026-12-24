@@ -44,6 +44,12 @@
     const s = num(Math.abs(v), Math.abs(v) < 100 && Math.abs(v) % 1 ? 2 : 0);
     return (v > 0 ? "+" : v < 0 ? "−" : "") + s + " USDC";
   }
+  /** v1.7.6 : vert émeraude sur un résultat simulé strictement positif (constat descriptif, 0 signal). */
+  function toneCls(v) {
+    if (privacy()) return "";
+    if (v === null || v === undefined || !Number.isFinite(Number(v))) return "";
+    return Number(v) > 0 ? "v170-pos-val" : (Number(v) < 0 ? "v170-neg-val" : "");
+  }
   function usdc(v) {
     if (privacy()) return "•••• USDC";
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
@@ -210,11 +216,11 @@
       '<span>Distance au stop : <strong>' + (it.stopInvalid ? "stop invalide (mauvais côté)" : it.stopCrossed ? "stop franchi" : pct(it.distStopPct)) + '</strong></span>',
       '<span>Distance liquidation : <strong>' + (it.code === "interrupted" ? "seuil franchi" : pct(it.distLiqPct)) + '</strong></span>',
       '<span class="v170-badge neutral">' + esc(it.status) + '</span>',
-      '<strong>' + usdcSigned(it.pnl) + '</strong>',
+      '<strong class="' + toneCls(it.pnl) + '">' + usdcSigned(it.pnl) + '</strong>',
       '</div>',
     ].join("")).join("");
     return [
-      '<div class="v175-demo-strip"><span>Impact estimé total : <strong>' + usdcSigned(res.totalPnl) + '</strong></span>',
+      '<div class="v175-demo-strip"><span>Impact estimé total : <strong class="' + toneCls(res.totalPnl) + '">' + usdcSigned(res.totalPnl) + '</strong></span>',
       '<span>Choc : <strong>' + (res.shockPct > 0 ? "+" : res.shockPct < 0 ? "−" : "") + Math.abs(res.shockPct) + ' %</strong></span>',
       '<span>' + res.count + ' position(s) · ' + res.stoppedCount + ' stop touché · ' + res.interruptedCount + ' seuil de maintenance franchi</span>',
       useDemo ? '<span class="v170-badge neutral">Exemple fictif (Lucas) — aucune position enregistrée</span>' : '',

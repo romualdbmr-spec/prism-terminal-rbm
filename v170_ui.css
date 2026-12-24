@@ -933,3 +933,191 @@ body.v170-active {
 a.v170-btn[hidden] { display: none !important; }
 a.v170-btn { text-decoration: none; }
 @media (max-width: 820px) { .v175-fee-grid { grid-template-columns: 1fr; } }
+
+
+/* ==========================================================================
+ * v1.7.6 — Palette claire enrichie (demandes de Romuald du 24/12/2026 :
+ * « Un peu plus de couleur » + « Quand les indicateurs sont positifs (vert) »).
+ * Vert émeraude #0F8A5F / fond #ECFDF5 / bordure #A7F3D0 uniquement sur les
+ * mesures positives (variation 24h > 0, PnL simulé > 0, robustesse ≥ 70,
+ * critère ≥ 70 % de son maximum, stop hors bruit ATR, garde-fous respectés,
+ * données live OKX). Accents bleu PRISM / indigo purement décoratifs.
+ * Les badges Compression (n) / Expansion (n) restent gris neutres (R5).
+ * ========================================================================== */
+html[data-theme="light"] {
+  --v17-bg: #EEF3FA;
+  --v17-accent: #0369A1;
+  --v17-accent-soft: rgba(2, 132, 199, 0.12);
+  --v17-indigo: #4F46E5;
+  --v17-indigo-soft: rgba(79, 70, 229, 0.10);
+  --v17-ok: #0F8A5F;
+  --v17-ok-soft: #ECFDF5;
+  --v17-ok-border: #A7F3D0;
+}
+
+/* Valeurs positives (toutes palettes) */
+.v170-pos-val { color: var(--v17-ok) !important; }
+.v170-neg-val { color: var(--v17-danger); }
+
+html[data-theme="light"] #v170Shell {
+  background:
+    radial-gradient(1100px 380px at 6% -8%, rgba(14, 165, 233, 0.12), transparent 62%),
+    radial-gradient(900px 360px at 100% -4%, rgba(99, 102, 241, 0.10), transparent 58%),
+    var(--v17-bg);
+}
+
+html[data-theme="light"] .v170-header {
+  background: linear-gradient(180deg, #FFFFFF 0%, #F3F7FF 100%);
+  border-bottom: 1px solid rgba(2, 132, 199, 0.20);
+  box-shadow: inset 0 -3px 0 rgba(79, 70, 229, 0.08);
+}
+
+html[data-theme="light"] .v170-ver-pill {
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.16), rgba(79, 70, 229, 0.16));
+  color: #3730A3;
+}
+
+html[data-theme="light"] .v170-source-pill.is-live {
+  background: #ECFDF5;
+  border-color: #A7F3D0;
+  color: #0F8A5F;
+}
+
+html[data-theme="light"] .v170-tabs-wrap {
+  background: linear-gradient(180deg, #F8FAFF 0%, #EDF3FC 100%);
+  border-bottom: 1px solid rgba(2, 132, 199, 0.14);
+}
+
+html[data-theme="light"] .v170-tab-btn {
+  background: #FFFFFF;
+  border-color: rgba(2, 132, 199, 0.20);
+  color: #334155;
+}
+html[data-theme="light"] .v170-tab-btn:nth-child(2) .v170-tab-num { background: rgba(79, 70, 229, 0.14); color: #4338CA; }
+html[data-theme="light"] .v170-tab-btn:nth-child(3) .v170-tab-num { background: rgba(2, 132, 199, 0.14); color: #0369A1; }
+html[data-theme="light"] .v170-tab-btn:nth-child(4) .v170-tab-num { background: rgba(14, 116, 144, 0.14); color: #0E7490; }
+html[data-theme="light"] .v170-tab-btn:nth-child(5) .v170-tab-num { background: rgba(124, 58, 237, 0.13); color: #6D28D9; }
+html[data-theme="light"] .v170-tab-btn:nth-child(1) .v170-tab-num { background: rgba(2, 132, 199, 0.14); color: #0369A1; }
+
+html[data-theme="light"] .v170-tab-btn.active {
+  background: linear-gradient(135deg, #0284C7 0%, #4F46E5 100%);
+  border-color: transparent;
+  color: #FFFFFF;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.24);
+}
+html[data-theme="light"] .v170-tab-btn.active .v170-tab-num {
+  background: rgba(255, 255, 255, 0.24);
+  color: #FFFFFF;
+}
+
+html[data-theme="light"] .v170-asset-pill {
+  border-color: rgba(2, 132, 199, 0.22);
+}
+html[data-theme="light"] .v170-asset-pill.active {
+  background: linear-gradient(135deg, #0284C7 0%, #4F46E5 100%);
+  border-color: transparent;
+  color: #FFFFFF;
+}
+html[data-theme="light"] .v170-style-btn.active {
+  background: linear-gradient(135deg, #0284C7 0%, #4F46E5 100%) !important;
+  color: #FFFFFF !important;
+}
+html[data-theme="light"] .v170-btn.primary {
+  background: linear-gradient(135deg, #0284C7 0%, #0369A1 100%);
+  border-color: transparent;
+  color: #FFFFFF;
+}
+
+/* Cartes : liseré supérieur teinté bleu PRISM / indigo, en alternance */
+html[data-theme="light"] .v170-card {
+  border-color: rgba(2, 132, 199, 0.16);
+  border-top: 3px solid rgba(2, 132, 199, 0.55);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.05);
+}
+html[data-theme="light"] .v170-grid-4 > .v170-card:nth-child(2),
+html[data-theme="light"] .v170-grid-4 > .v170-card:nth-child(4),
+html[data-theme="light"] .v170-grid-2 > .v170-card:nth-child(2),
+html[data-theme="light"] .v170-grid-3 > .v170-card:nth-child(2) {
+  border-top-color: rgba(79, 70, 229, 0.55);
+}
+html[data-theme="light"] .v170-grid-4 > .v170-card:nth-child(3),
+html[data-theme="light"] .v170-grid-3 > .v170-card:nth-child(3) {
+  border-top-color: rgba(14, 116, 144, 0.55);
+}
+html[data-theme="light"] .v170-card-title {
+  color: #0B2545;
+}
+html[data-theme="light"] .v170-banner.info {
+  background: linear-gradient(90deg, rgba(2, 132, 199, 0.10), rgba(79, 70, 229, 0.08));
+  border-color: rgba(2, 132, 199, 0.30);
+  border-left: 4px solid #0284C7;
+}
+html[data-theme="light"] .v170-pipe-step,
+html[data-theme="light"] .v170-pos-card {
+  border-color: rgba(2, 132, 199, 0.16);
+}
+html[data-theme="light"] .v170-pipe-num {
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.18), rgba(79, 70, 229, 0.18));
+  color: #3730A3;
+}
+
+/* Badges */
+html[data-theme="light"] .v170-badge.ok {
+  background: #ECFDF5;
+  color: #0F8A5F;
+  border: 1px solid #A7F3D0;
+  padding: 2px 9px;
+}
+html[data-theme="light"] .v170-badge.info {
+  background: rgba(2, 132, 199, 0.11);
+  color: #0369A1;
+}
+html[data-theme="light"] .v170-badge.neutral {
+  background: rgba(100, 116, 139, 0.13);
+  color: #475569;
+}
+
+/* Jauges : dégradé subtil bleu → indigo */
+html[data-theme="light"] .v170-bar-track {
+  background: #E8EEF7;
+}
+html[data-theme="light"] .v170-bar-fill {
+  background: linear-gradient(90deg, #0EA5E9 0%, #4F46E5 100%);
+}
+html[data-theme="light"] .v170-bar-fill.v170-pos-fill {
+  background: linear-gradient(90deg, #34D399 0%, #0F8A5F 100%);
+}
+
+/* Critère de robustesse validé (≥ 70 % de son maximum) */
+.v170-pos-card.v170-crit-ok {
+  border-color: var(--v17-ok-border, rgba(16, 185, 129, 0.45));
+  border-left: 4px solid var(--v17-ok);
+}
+html[data-theme="light"] .v170-pos-card.v170-crit-ok {
+  background: #ECFDF5;
+  border-color: #A7F3D0;
+  border-left-color: #0F8A5F;
+}
+.v170-crit-ok .v170-crit-score { color: var(--v17-ok); }
+
+/* Heatmap en thème clair : contraste lisible, palette neutre conservée (gris / cyan / indigo) */
+html[data-theme="light"] .v170-hm-cell.compression {
+  background: rgba(100, 116, 139, 0.10);
+  border-color: rgba(100, 116, 139, 0.35);
+  color: #475569;
+}
+html[data-theme="light"] .v170-hm-cell.expansion {
+  background: rgba(99, 102, 241, 0.12);
+  border-color: rgba(79, 70, 229, 0.38);
+  color: #4338CA;
+}
+html[data-theme="light"] .v170-heatmap-table td {
+  background: #F6F9FD;
+}
+
+/* Barre d'onglets basse (iPhone) */
+html[data-theme="light"] .v170-m-btn.active {
+  color: #3730A3 !important;
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.16), rgba(79, 70, 229, 0.16)) !important;
+}
+
