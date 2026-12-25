@@ -1,0 +1,47 @@
+{
+  "disclaimer": "Constat objectif, sans signal ni conseil",
+  "calendarStatus": "indicatif — vérifier avant session",
+  "source": "Calendrier des jours fériés et horaires NYSE (nyse.com/markets/hours-calendars) et Nasdaq (nasdaq.com) ; horaires convertis en heure de Paris (CET).",
+  "events": [
+    {
+      "id": "ev_20261224_us_close",
+      "datetimeParis": "2026-12-24T19:00:00+01:00",
+      "region": "US",
+      "title": "Clôture anticipée NYSE / Nasdaq (Réveillon de Noël)",
+      "impact": "Moyen",
+      "note": "Jeudi 24/12/2026 : liquidité traditionnelle réduite jusqu'à la réouverture du lundi 28/12"
+    },
+    {
+      "id": "ev_20261225_jp_cpi",
+      "datetimeParis": "2026-12-25T00:30:00+01:00",
+      "region": "JP",
+      "title": "IPC Tokyo (inflation annuelle, estimation décembre)",
+      "impact": "Élevé",
+      "note": "Publication macro asiatique en session creuse"
+    },
+    {
+      "id": "ev_20261225_deribit_expiry",
+      "datetimeParis": "2026-12-25T09:00:00+01:00",
+      "region": "CRYPTO",
+      "title": "Échéance majeure options BTC & ETH sur Deribit (fin d'année)",
+      "impact": "Élevé",
+      "note": "Point de repère de volatilité sur les dérivés crypto"
+    },
+    {
+      "id": "ev_20261225_holidays",
+      "datetimeParis": "2026-12-25T09:00:00+01:00",
+      "region": "EU/US",
+      "title": "Fermeture marchés actions Europe & États-Unis (Noël)",
+      "impact": "Moyen",
+      "note": "Marchés crypto ouverts 24h/24 avec carnets parfois plus fins"
+    },
+    {
+      "id": "ev_20261228_us_open",
+      "datetimeParis": "2026-12-28T15:30:00+01:00",
+      "region": "US",
+      "title": "Réouverture régulière des marchés américains (NYSE / Nasdaq)",
+      "impact": "Moyen",
+      "note": "Lundi 28/12/2026 : reprise après la fermeture de Noël (vendredi 25/12) et le week-end des 26 et 27/12 — retour progressif des flux institutionnels"
+    }
+  ]
+}

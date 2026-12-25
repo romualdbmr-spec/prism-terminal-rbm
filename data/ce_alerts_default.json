@@ -1,0 +1,50 @@
+{
+  "disclaimer": "Constat objectif, sans signal ni conseil",
+  "alerts": [
+    {
+      "id": "btc_pivot_48500",
+      "instId": "BTC-USDT-SWAP",
+      "label": "Pivot intraday BTC 48 500 $",
+      "level": 48500,
+      "warnPct": 1,
+      "criticalPct": 0.5,
+      "note": "Observation de proximité court terme"
+    },
+    {
+      "id": "xrp_ref_080",
+      "instId": "XRP-USDT-SWAP",
+      "label": "Seuil rond XRP 0,80 $",
+      "level": 0.8,
+      "warnPct": 1,
+      "criticalPct": 0.5,
+      "note": "Repère psychologique XRP"
+    },
+    {
+      "id": "eth_ref_1560",
+      "instId": "ETH-USDT-SWAP",
+      "label": "Repère ETH 1 560 $",
+      "level": 1560,
+      "warnPct": 1,
+      "criticalPct": 0.5,
+      "note": "Observation volatilité ETH"
+    },
+    {
+      "id": "sol_ref_60",
+      "instId": "SOL-USDT-SWAP",
+      "label": "Seuil rond SOL 60,00 $",
+      "level": 60,
+      "warnPct": 1,
+      "criticalPct": 0.5,
+      "note": "Repère de proximité SOL"
+    },
+    {
+      "id": "ena_ref_0125",
+      "instId": "ENA-USDT-SWAP",
+      "label": "Seuil observé ENA 0,125 $",
+      "level": 0.125,
+      "warnPct": 1,
+      "criticalPct": 0.5,
+      "note": "Suivi de proximité ENA"
+    }
+  ]
+}

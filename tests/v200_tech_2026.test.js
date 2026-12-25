@@ -352,7 +352,7 @@ test("R2 audit v2.0 : cache-busting ?v=2.0.0 sur tous les scripts/CSS v2.0 et re
   const html = rd("index.html");
   // Fichiers v2.0 non modifiés en v2.0.1 : restent en ?v=2.0.0
   for (const f of [
-    "vendor/lightweight-charts.standalone.production.js", "v120.js", "v170_ui.js", "v200_ws.js",
+    "vendor/lightweight-charts.standalone.production.js", "v120.js", "v200_ws.js",
   ]) {
     const esc = f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     assert.match(html, new RegExp('<script src="' + esc + '\\?v=2\\.0\\.0"></script>'), f + " sans ?v=2.0.0");
@@ -366,6 +366,11 @@ test("R2 audit v2.0 : cache-busting ?v=2.0.0 sur tous les scripts/CSS v2.0 et re
   for (const f of ["app.js", "v190_live_trade.js", "v190_home.js", "v200_worker.js", "v200_modern.css"]) {
     assert.equal(html.includes('"' + f + '?v=2.0.0"'), false, f + " encore chargé en ?v=2.0.0");
   }
+  // R2 audit v2.1 : fichiers modifiés en v2.1, ?v=2.1.0 exigé (et plus aucune ancienne version)
+  assert.match(html, /<script src="v170_ui\.js\?v=2\.1\.0"><\/script>/, "v170_ui.js sans ?v=2.1.0");
+  assert.equal(html.includes('"v170_ui.js?v=2.0.0"'), false, "v170_ui.js encore chargé en ?v=2.0.0");
+  assert.match(html, /<script src="ui_v140\.js\?v=2\.1\.0"><\/script>/, "ui_v140.js sans ?v=2.1.0");
+  assert.equal(html.includes('"ui_v140.js?v=1.7.6"'), false, "ui_v140.js encore chargé en ?v=1.7.6");
   // Aucun script local ne doit être chargé sans version
   const scripts = [...html.matchAll(/<script src="([^"?]+)(\?[^"]*)?"><\/script>/g)].filter((m) => !/^https?:/.test(m[1]));
   assert.ok(scripts.length >= 20);
@@ -375,8 +380,9 @@ test("R2 audit v2.0 : cache-busting ?v=2.0.0 sur tous les scripts/CSS v2.0 et re
   assert.equal(/caches\.match\(req\)/.test(sw), false);
 });
 
-test("O1 audit v2.0 : badge d'en-tête v2.0", () => {
-  assert.match(rd("v170_ui.js"), /v170-ver-pill">v2\.0<\/span>/);
+test("O1 audit v2.0 : badge d'en-tête v2.1 (adapté v2.1, anciennes versions rejetées)", () => {
+  assert.match(rd("v170_ui.js"), /v170-ver-pill">v2\.1<\/span>/);
+  assert.equal(/v170-ver-pill">v2\.0</.test(rd("v170_ui.js")), false);
   assert.equal(/v170-ver-pill">v1\.9</.test(rd("v170_ui.js")), false);
 });
 

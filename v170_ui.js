@@ -464,7 +464,7 @@
       '<div class="v170-brand">',
       '  <img src="logo-prism.svg" alt="PRISM">',
       '  <div>',
-      '    <div class="v170-brand-title">PRISM Terminal <span class="v170-ver-pill">v2.0</span></div>',
+      '    <div class="v170-brand-title">PRISM Terminal <span class="v170-ver-pill">v2.1</span></div>',
       '    <div class="v170-brand-sub">Comprendre avant d\'agir · 0 VIP • 0 lien affilié • 0 signal</div>',
       '  </div>',
       '</div>',

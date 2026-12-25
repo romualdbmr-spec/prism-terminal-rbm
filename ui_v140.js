@@ -21,7 +21,7 @@
       label: "Aujourd'hui",
       shortLabel: "Aujourd'hui",
       hint: "Routine du jour · Prochaine annonce · Journal rapide",
-      tabs: ["calendar", "copilot", "prism"],
+      tabs: ["calendar", "copilot", "prism", "controle-express"],
       defaultTab: "calendar",
       quickSubs: [
         { id: "v140QuickComp", label: "Comparateur 08h30→20h30", targetTab: "journal", scrollTo: "#jmMorningStatus" }
@@ -33,7 +33,7 @@
       label: "Marché",
       shortLabel: "Marché",
       hint: "Graphique PRISM & Multi-actifs · Niveaux & biais · Dérivés · Listes",
-      tabs: ["prism", "observatoire", "lotb", "deriv", "lists"],
+      tabs: ["prism", "observatoire", "lotb", "deriv", "lists", "controle-express"],
       defaultTab: "prism",
       quickSubs: [],
       icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>'
@@ -43,7 +43,7 @@
       label: "S'entraîner",
       shortLabel: "S'entraîner",
       hint: "Entraînement à froid · Simulateur frais & glissement · Performance",
-      tabs: ["perf", "observatoire", "prism"],
+      tabs: ["perf", "observatoire", "prism", "controle-express"],
       defaultTab: "perf",
       quickSubs: [
         { id: "v140QuickFee", label: "Frais & glissement", targetTab: "prism", scrollTo: "#rsSlipNum" }
@@ -55,7 +55,7 @@
       label: "Discipline",
       shortLabel: "Discipline",
       hint: "Garde-fou · Pause 15 min · Journal · Mes setups & Analyses",
-      tabs: ["guard", "journal", "setups", "analyses"],
+      tabs: ["guard", "journal", "setups", "analyses", "controle-express"],
       defaultTab: "guard",
       quickSubs: [],
       icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>'
@@ -778,7 +778,7 @@
 
     const brandMini = document.createElement("div");
     brandMini.className = "v141-space-brand";
-    brandMini.innerHTML = '<img src="logo-prism.svg" alt="" width="24" height="24"><span>PRISM <strong>v1.7</strong></span>';
+    brandMini.innerHTML = '<img src="logo-prism.svg" alt="" width="24" height="24"><span>PRISM <strong>v2.1</strong></span>';
 
     const spacesNav = document.createElement("nav");
     spacesNav.className = "v140-spaces-nav";
