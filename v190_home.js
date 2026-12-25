@@ -59,6 +59,31 @@
   }
   function pxDecimals(v) { const a = Math.abs(v); return a >= 1000 ? 1 : a >= 100 ? 2 : a >= 1 ? 3 : a >= 0.01 ? 5 : 6; }
   function fmtPx(v) { const n = toNum(v); return n === null ? "—" : fmtNum(n, pxDecimals(n)); }
+  // Précision de l'axe des prix (Lightweight Charts) : sous 1 → 5 décimales, 1–100 → 3, 100–10 000 → 2, ≥ 10 000 → 1.
+  function axisPriceFormat(price) {
+    const n = toNum(price);
+    const a = n === null ? NaN : Math.abs(n);
+    let precision = 2;
+    if (Number.isFinite(a) && a > 0) {
+      if (a < 1) precision = 5;
+      else if (a < 100) precision = 3;
+      else if (a < 10000) precision = 2;
+      else precision = 1;
+    }
+    return { type: "price", precision, minMove: Math.pow(10, -precision) };
+  }
+  function axisReferencePrice(bars, live) {
+    const l = toNum(live);
+    if (l !== null && l > 0) return l;
+    if (Array.isArray(bars)) {
+      for (let i = bars.length - 1; i >= 0; i--) {
+        const b = bars[i] || {};
+        const c = toNum(b.close !== undefined ? b.close : b.c);
+        if (c !== null && c > 0) return c;
+      }
+    }
+    return null;
+  }
   function fmtSignedPct(v) {
     const n = toNum(v);
     if (n === null) return "—";
@@ -190,7 +215,7 @@
     return "Stop à " + fmtNum(th.stop.distFromPricePct, 2) + " %";
   }
 
-  const api = { VERSION, HOME_PREFS_KEY, WATCHLIST, TIMEFRAMES, TF_LABELS, SUBVIEWS, CHART_BARS, esc, toNum, isWatched, normalizeTf, fmtNum, fmtPx, fmtSignedPct, fmtSigned, parseTicker, buildChartGeometry, buildChartLevels, readHomePrefs, writeHomePrefs,
+  const api = { VERSION, HOME_PREFS_KEY, WATCHLIST, TIMEFRAMES, TF_LABELS, SUBVIEWS, CHART_BARS, esc, toNum, isWatched, normalizeTf, fmtNum, fmtPx, axisPriceFormat, axisReferencePrice, fmtSignedPct, fmtSigned, parseTicker, buildChartGeometry, buildChartLevels, readHomePrefs, writeHomePrefs,
     hiddenLevelsLabel, buildLegendItems, tradeStopLabel };
 
   // ================================================================== UI
@@ -443,6 +468,7 @@
           handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
           handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { time: true, price: true } },
         });
+        const axisRef = axisReferencePrice(candles.slice(-api.CHART_BARS), (D.tickers[S.instId] || {}).last);
         const series = chart.addSeries(LWC.CandlestickSeries, {
           upColor: c.up,
           downColor: c.down,
@@ -450,6 +476,7 @@
           borderDownColor: c.down,
           wickUpColor: c.up,
           wickDownColor: c.down,
+          priceFormat: axisPriceFormat(axisRef),
         });
         const bars = candles.slice(-api.CHART_BARS).map((b) => ({
           time: Math.floor(b.t / 1000),

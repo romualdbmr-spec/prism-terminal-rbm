@@ -134,6 +134,19 @@
   }
   function parisCrosshair(time) { return fmtCrosshair.format(new Date(Number(time) * 1000)); }
 
+  // Précision de l'axe des prix : sous 1 → 5 décimales, 1–100 → 3, 100–10 000 → 2, ≥ 10 000 → 1.
+  function axisPriceFormat(px) {
+    const a = Math.abs(Number(px));
+    let precision = 2;
+    if (Number.isFinite(a) && a > 0) {
+      if (a < 1) precision = 5;
+      else if (a < 100) precision = 3;
+      else if (a < 10000) precision = 2;
+      else precision = 1;
+    }
+    return { type: "price", precision: precision, minMove: Math.pow(10, -precision) };
+  }
+
   function pricePrecision(px) {
     if (!Number.isFinite(px) || px === 0) return 2;
     if (px >= 1000) return 1;
@@ -1220,9 +1233,8 @@
   function renderChartsFromCandles(candles, fit = true) {
     if (!candles || !candles.length) return;
     const closes = candles.map(c => c.close);
-    const prec = pricePrecision(closes[closes.length - 1]);
     candleSeries.applyOptions({
-      priceFormat: { type: "price", precision: prec, minMove: Math.pow(10, -prec) }
+      priceFormat: axisPriceFormat(closes[closes.length - 1])
     });
 
     candleSeries.setData(candles);
@@ -5993,6 +6005,7 @@
     const fillPane = (candles, cSeries, e20Series, e50Series, ohlcId) => {
       if (!Array.isArray(candles) || !candles.length) return;
       cSeries.setData(candles.map(x => ({ time: x.time, open: x.open, high: x.high, low: x.low, close: x.close })));
+      try { cSeries.applyOptions({ priceFormat: axisPriceFormat(candles[candles.length - 1].close) }); } catch (_) {}
       const closes = candles.map(x => x.close);
       const e20 = window.PrismLotB.calcEMA(closes, 20);
       const e50 = window.PrismLotB.calcEMA(closes, 50);
