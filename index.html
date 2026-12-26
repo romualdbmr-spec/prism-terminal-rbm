@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="v190_home.css?v=1.9.0">
   <link rel="stylesheet" href="v200_modern.css?v=2.0.1">
   <link rel="stylesheet" href="v210_controle_express.css?v=2.1.0">
+  <link rel="stylesheet" href="prism_pullback_contexte_v02_1.css?v=pullback-v02.1">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -365,6 +366,7 @@
         </div>
 
         <div class="charts-stack" id="chartsStack">
+          <div id="prismPullbackCtx" aria-live="polite"></div>
           <div id="mainChartWrap" class="main-chart-wrap">
             <div id="mainChart" class="chart-canvas"></div>
             <div id="zoneOverlayLayer" class="zone-overlay-layer" aria-hidden="true"></div>
@@ -1782,6 +1784,87 @@
   <script src="v190_home.js?v=2.0.1"></script>
   <script src="v210_ce_engine.js?v=2.1.0"></script>
   <script src="v210_controle_express.js?v=2.1.0"></script>
+  <script src="prism_pullback_contexte_v02_1.js?v=pullback-v02.1"></script>
+  <script>
+    /* Contexte de pullback v02.1 (descriptif). L'état interne de app.js n'est pas exposé :
+       l'instrument et l'unité sont lus sur les pastilles visibles (#assetPills, #favPills, #nonCryptoAssetPills, #tfPills),
+       et la saisie libre (#customAssetForm) est mémorisée localement dans ce bloc. Rafraîchi toutes les 60 s au plus.
+       R2 (audit du 26/12/2026) : en vue multi-marchés, v130.js masque #assetPills sans retirer sa pastille .active, et les
+       pastilles non crypto portent data-nc-id. La vue non crypto est donc détectée d'abord (onglet [data-asset-class] actif
+       autre que « crypto », #assetPills masqué, ou #nonCryptoAssetPills visible) ; la pastille crypto cachée n'est jamais lue. */
+    (function () {
+      var customInst = "";
+      var lastKey = "";
+      function isHidden(node) {
+        for (var n = node; n && n.nodeType === 1; n = n.parentElement) {
+          if (n.classList && n.classList.contains("hidden")) return true;
+          if (n.hidden) return true;
+        }
+        return false;
+      }
+      function nonCryptoView() {
+        var cls = document.querySelector("[data-asset-class].active");
+        if (cls && (cls.dataset.assetClass || "crypto") !== "crypto") return true;
+        var ap = document.getElementById("assetPills");
+        if (ap && isHidden(ap)) return true;
+        var nc = document.getElementById("nonCryptoAssetPills");
+        if (nc && !isHidden(nc)) return true;
+        return false;
+      }
+      function activeInst() {
+        if (nonCryptoView()) {
+          var n = document.querySelector("#nonCryptoAssetPills .pill.active");
+          var id = n && n.dataset.ncId ? String(n.dataset.ncId) : "";
+          return { inst: id || "ACTIF_NON_CRYPTO", horsPerimetre: true };
+        }
+        if (customInst) return { inst: customInst, horsPerimetre: false };
+        var a = document.querySelector("#assetPills .pill.active, #favPills .pill.active");
+        if (a && !isHidden(a) && a.dataset.inst) return { inst: a.dataset.inst, horsPerimetre: false };
+        return { inst: "", horsPerimetre: false };
+      }
+      function activeTf() {
+        var t = document.querySelector("#tfPills .pill.active");
+        return t && t.dataset.tf ? t.dataset.tf : "";
+      }
+      function showNote(el, key, text) {
+        if (lastKey !== key) { lastKey = key; el.innerHTML = '<div class="prism-pullback-ctx"><div class="ppc-note">' + text + '</div></div>'; }
+      }
+      function refreshPullbackCtx() {
+        var el = document.getElementById("prismPullbackCtx");
+        if (!el || !window.PrismPullbackContexteV021) return;
+        var sel = activeInst(), tf = activeTf();
+        if (sel.horsPerimetre) {
+          el.hidden = false;
+          showNote(el, "NC|" + sel.inst, "Contexte hors périmètre : actif multi-marchés affiché, hors BTC-USDT-SWAP / ETH-USDT-SWAP en 15m.");
+          return;
+        }
+        var inst = sel.inst;
+        if (!inst || !tf) {
+          showNote(el, "?", "Contexte indisponible : instrument affiché non identifié.");
+          return;
+        }
+        var key = inst + "|" + tf + "|" + Math.floor(Date.now() / 60000);
+        if (key === lastKey) return;
+        lastKey = key;
+        window.PrismPullbackContexteV021.mount(el, inst, tf);
+      }
+      document.addEventListener("click", function (e) {
+        if (e.target && e.target.closest) {
+          if (e.target.closest("#assetPills, #favPills, #tfPills, #nonCryptoAssetPills")) customInst = "";
+          if (e.target.closest("[data-asset-class]")) customInst = "";
+        }
+        setTimeout(refreshPullbackCtx, 0);
+      });
+      var form = document.getElementById("customAssetForm");
+      if (form) form.addEventListener("submit", function () {
+        var raw = (document.getElementById("customAssetInput").value || "").trim().toUpperCase();
+        if (raw) customInst = raw.indexOf("-") >= 0 ? raw : raw + "-USDT-SWAP";
+        setTimeout(refreshPullbackCtx, 0);
+      });
+      setInterval(refreshPullbackCtx, 15000);
+      setTimeout(refreshPullbackCtx, 1500);
+    })();
+  </script>
 <footer class="prism-legal-static v170-legal-footer">
   <div><strong>Comprendre avant d'agir · 0 VIP • 0 lien affilié • 0 signal</strong></div>
   <div>Ce contenu est informatif et éducatif. Il ne constitue pas un conseil en investissement.</div>
