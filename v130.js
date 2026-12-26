@@ -946,10 +946,11 @@
 
       const ovEl = $("wsOverlapBadge");
       if (ovEl) {
-        ovEl.classList.toggle("is-active", ws.overlapActive);
-        ovEl.textContent = ws.overlapActive
-          ? "⚡ Chevauchement Londres–NY actif (14h30–17h30)"
-          : "Chevauchement Londres–NY : 14h30–17h30 Paris";
+        // Visible seulement les jours ouvrés, pendant que Londres et New York sont toutes deux ouvertes.
+        const showOverlap = Boolean(ws.overlapActive) && !ws.isWeekend;
+        ovEl.hidden = !showOverlap;
+        ovEl.classList.toggle("is-active", showOverlap);
+        ovEl.textContent = "⚡ Chevauchement Londres–NY actif (14h30–17h30)";
         ovEl.title = ws.overlapNote;
       }
     }

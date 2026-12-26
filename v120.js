@@ -781,11 +781,17 @@
     const bridge = getBridge();
     const st = bridge ? bridge.getState() : null;
     if (!st) return;
-    const lastPx = st.ticker && st.ticker.last ? Number(st.ticker.last)
+    const tickerInst = st.ticker && st.ticker.instId ? String(st.ticker.instId) : "";
+    const tickerMatches = !tickerInst || !st.instId || tickerInst === String(st.instId);
+    const tickerPx = (tickerMatches && st.ticker && st.ticker.last) ? Number(st.ticker.last) : null;
+    const candlePx = (st.candles && st.candles.length) ? Number(st.candles[st.candles.length - 1].close)
       : (st.latestTech && st.latestTech.lastClose ? Number(st.latestTech.lastClose) : null);
+    const lastPx = (tickerPx && Number.isFinite(tickerPx) && tickerPx > 0) ? tickerPx
+      : ((candlePx && Number.isFinite(candlePx) && candlePx > 0) ? candlePx : null);
     if (!lastPx || !Number.isFinite(lastPx) || lastPx <= 0) return;
 
-    if (!force && v120State.riskSeededInst === st.instId) return;
+    const instChanged = v120State.riskSeededInst !== st.instId;
+    if (!force && !instChanged) return;
     v120State.riskSeededInst = st.instId;
 
     const dec = lastPx >= 1000 ? 1 : lastPx >= 10 ? 2 : 4;

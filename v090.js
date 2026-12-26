@@ -210,34 +210,76 @@
     return { ratio, lastVolume: lastVol, avgVolume: avg, label };
   }
 
-  function parseOrderBookSummary(book) {
-    if (!book || !Array.isArray(book.bids) || !Array.isArray(book.asks)) {
-      return { valid: false, bidPct: null, askPct: null, dominance: "Indisponible", topBids: [], topAsks: [] };
+  // Correctif ctVal v02 (proposition, non appliquée) : classification de l'instrument et multiplicateur.
+  // - instId absent : multiplicateur 1, statut "non_precise" (compatibilité avec un appel sans option).
+  // - "-SWAP" linéaire (USDT/USDC) : prix x taille x ctVal x ctMult.
+  // - "-USD-SWAP" inverse : taille x ctVal x ctMult (ctVal en USD par contrat), parts et murs classés sur la taille.
+  // - FUTURES hors "-SWAP" (X-Perp "..._UM_XPERP-...", datés "..._UM-AAMMJJ" linéaires, datés "...-USD-AAMMJJ" inverses) : dérivés.
+  // - sinon : spot, multiplicateur 1.
+  // - dérivé dont ctVal (ou ctMult) est absent / invalide, ou FUTURES de forme inconnue : notionnel indisponible (null).
+  function toPositiveNumber(x) {
+    const v = (typeof x === "number") ? x : ((typeof x === "string" && x.trim() !== "") ? Number(x) : NaN);
+    return (Number.isFinite(v) && v > 0) ? v : null;
+  }
+
+  function classifyContractInst(instId) {
+    const id = (instId === null || instId === undefined) ? "" : String(instId).trim().toUpperCase();
+    if (!id) return { id, cls: "non_precise" };
+    if (id.endsWith("-SWAP")) return { id, cls: /-USD-SWAP$/.test(id) ? "swap_inverse" : "swap_lineaire" };
+    if (/_UM[_-]/.test(id)) return { id, cls: "futures_lineaire" };
+    if (/^[A-Z0-9]+-USD-\d{6}$/.test(id)) return { id, cls: "futures_inverse" };
+    if (/-\d{6}$/.test(id)) return { id, cls: "futures_inconnu" };
+    return { id, cls: "spot" };
+  }
+
+  function resolveBookCtMultiplier(instId, ctVal, ctMult) {
+    const c = classifyContractInst(instId);
+    if (c.cls === "non_precise" || c.cls === "spot") {
+      return { kind: c.cls, mult: 1, available: true, inverse: false };
     }
+    if (c.cls === "futures_inconnu") {
+      return { kind: "futures_forme_inconnue", mult: null, available: false, inverse: false };
+    }
+    const inverse = (c.cls === "swap_inverse" || c.cls === "futures_inverse");
+    const v = toPositiveNumber(ctVal);
+    const mGiven = !(ctMult === undefined || ctMult === null || ctMult === "");
+    const m = mGiven ? toPositiveNumber(ctMult) : 1;
+    if (v === null || m === null) {
+      return { kind: c.cls + "_ctval_indisponible", mult: null, available: false, inverse };
+    }
+    return { kind: c.cls, mult: v * m, available: true, inverse };
+  }
+
+  function parseOrderBookSummary(book, opts) {
+    const op = opts || {};
+    const m = resolveBookCtMultiplier(op.instId, op.ctVal, op.ctMult);
+    const na = !m.available;
+    const meta = { ctValApplied: m.mult, notionalUnavailable: na, notionalStatus: m.kind };
+    const invalid = () => Object.assign({ valid: false, bidPct: null, askPct: null, dominance: "Indisponible", topBids: [], topAsks: [] }, meta);
+    if (!book || !Array.isArray(book.bids) || !Array.isArray(book.asks)) return invalid();
     const parseSide = (rows) => rows
       .map((r) => {
         const price = Number(r[0]);
         const size = Number(r[1]);
         if (!Number.isFinite(price) || !Number.isFinite(size) || price <= 0 || size <= 0) return null;
-        return { price, size, notional: price * size };
+        return { price, size, rawNotional: m.inverse ? size : price * size, notional: na ? null : (m.inverse ? size : price * size) * m.mult };
       })
       .filter(Boolean);
 
     const bids = parseSide(book.bids);
     const asks = parseSide(book.asks);
-    const totalBid = bids.reduce((s, r) => s + r.notional, 0);
-    const totalAsk = asks.reduce((s, r) => s + r.notional, 0);
-    const sum = totalBid + totalAsk;
-    if (sum <= 0) {
-      return { valid: false, bidPct: null, askPct: null, dominance: "Indisponible", topBids: [], topAsks: [] };
-    }
-    const bidPct = (totalBid / sum) * 100;
+    const rawBid = bids.reduce((s, r) => s + r.rawNotional, 0);
+    const rawAsk = asks.reduce((s, r) => s + r.rawNotional, 0);
+    const sum = rawBid + rawAsk;
+    if (sum <= 0) return invalid();
+    const bidPct = (rawBid / sum) * 100;
     const askPct = 100 - bidPct;
     const diff = bidPct - 50;
     const dominance = Math.abs(diff) < 5 ? "Équilibré" : (diff > 0 ? "Dominance Bid" : "Dominance Ask");
-    const topBids = bids.slice().sort((a, b) => b.notional - a.notional).slice(0, 3);
-    const topAsks = asks.slice().sort((a, b) => b.notional - a.notional).slice(0, 3);
-    return { valid: true, bidPct, askPct, totalBidUsd: totalBid, totalAskUsd: totalAsk, dominance, topBids, topAsks };
+    const strip = (x) => ({ price: x.price, size: x.size, notional: x.notional });
+    const topBids = bids.slice().sort((a, b) => b.rawNotional - a.rawNotional).slice(0, 3).map(strip);
+    const topAsks = asks.slice().sort((a, b) => b.rawNotional - a.rawNotional).slice(0, 3).map(strip);
+    return Object.assign({ valid: true, bidPct, askPct, totalBidUsd: na ? null : rawBid * m.mult, totalAskUsd: na ? null : rawAsk * m.mult, dominance, topBids, topAsks }, meta);
   }
 
   // =========================================================================
@@ -336,7 +378,7 @@
     const oiUsd = (oiCcy !== null && validPrice !== null) ? oiCcy * validPrice : null;
 
     // Carnet d'ordres (murs Bid / Ask)
-    const orderBook = parseOrderBookSummary(o.orderBook);
+    const orderBook = parseOrderBookSummary(o.orderBook, { instId, ctVal: o.ctVal, ctMult: o.ctMult });
 
     // Synthèse en 3 phrases en français clair (100 % factuelle, zéro mot interdit)
     const line1Parts = [];
@@ -756,6 +798,8 @@
     calcAtrPct,
     calcVolumeRatio,
     parseOrderBookSummary,
+    resolveBookCtMultiplier,
+    classifyContractInst,
     computeCryptoAnalysis,
     computePositionDiagnostic,
     computePortfolioHealth,

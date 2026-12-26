@@ -545,8 +545,64 @@
   // =========================================================================
   // 3. FLUX D'ORDRES AVANCÉ OKX (CVD, HISTORIQUE OI, LIQUIDATIONS)
   // =========================================================================
-  function computeCvdFromTrades(trades, ctVal) {
-    const mult = Number.isFinite(Number(ctVal)) && Number(ctVal) > 0 ? Number(ctVal) : 1;
+  // Correctif ctVal v02 (proposition, non appliquée) : classification de l'instrument et multiplicateur.
+  // - instId absent : multiplicateur 1, statut "non_precise" (compatibilité avec un appel sans option).
+  // - "-SWAP" linéaire (USDT/USDC) : prix x taille x ctVal x ctMult.
+  // - "-USD-SWAP" inverse : taille x ctVal x ctMult (ctVal en USD par contrat), parts et murs classés sur la taille.
+  // - FUTURES hors "-SWAP" (X-Perp "..._UM_XPERP-...", datés "..._UM-AAMMJJ" linéaires, datés "...-USD-AAMMJJ" inverses) : dérivés.
+  // - sinon : spot, multiplicateur 1.
+  // - dérivé dont ctVal (ou ctMult) est absent / invalide, ou FUTURES de forme inconnue : notionnel indisponible (null).
+  function toPositiveNumber(x) {
+    const v = (typeof x === "number") ? x : ((typeof x === "string" && x.trim() !== "") ? Number(x) : NaN);
+    return (Number.isFinite(v) && v > 0) ? v : null;
+  }
+
+  function classifyContractInst(instId) {
+    const id = (instId === null || instId === undefined) ? "" : String(instId).trim().toUpperCase();
+    if (!id) return { id, cls: "non_precise" };
+    if (id.endsWith("-SWAP")) return { id, cls: /-USD-SWAP$/.test(id) ? "swap_inverse" : "swap_lineaire" };
+    if (/_UM[_-]/.test(id)) return { id, cls: "futures_lineaire" };
+    if (/^[A-Z0-9]+-USD-\d{6}$/.test(id)) return { id, cls: "futures_inverse" };
+    if (/-\d{6}$/.test(id)) return { id, cls: "futures_inconnu" };
+    return { id, cls: "spot" };
+  }
+
+  function resolveBookCtMultiplier(instId, ctVal, ctMult) {
+    const c = classifyContractInst(instId);
+    if (c.cls === "non_precise" || c.cls === "spot") {
+      return { kind: c.cls, mult: 1, available: true, inverse: false };
+    }
+    if (c.cls === "futures_inconnu") {
+      return { kind: "futures_forme_inconnue", mult: null, available: false, inverse: false };
+    }
+    const inverse = (c.cls === "swap_inverse" || c.cls === "futures_inverse");
+    const v = toPositiveNumber(ctVal);
+    const mGiven = !(ctMult === undefined || ctMult === null || ctMult === "");
+    const m = mGiven ? toPositiveNumber(ctMult) : 1;
+    if (v === null || m === null) {
+      return { kind: c.cls + "_ctval_indisponible", mult: null, available: false, inverse };
+    }
+    return { kind: c.cls, mult: v * m, available: true, inverse };
+  }
+
+  // Résolution commune CVD / liquidations. opts = { instId, ctMult }.
+  // Sans instId : un ctVal valide est appliqué comme facteur linéaire ; un ctVal invalide ne vaut plus 1 (notionnel indisponible).
+  function resolveFlowMultiplier(ctVal, opts) {
+    const o = opts || {};
+    if (o.instId === undefined || o.instId === null || String(o.instId).trim() === "") {
+      const v = toPositiveNumber(ctVal);
+      const mGiven = !(o.ctMult === undefined || o.ctMult === null || o.ctMult === "");
+      const m = mGiven ? toPositiveNumber(o.ctMult) : 1;
+      if (v === null || m === null) return { kind: "ctval_indisponible", mult: null, available: false, inverse: false };
+      return { kind: "ctval_fourni", mult: v * m, available: true, inverse: false };
+    }
+    return resolveBookCtMultiplier(o.instId, ctVal, o.ctMult);
+  }
+
+  function computeCvdFromTrades(trades, ctVal, opts) {
+    const fm = resolveFlowMultiplier(ctVal, opts);
+    const na = !fm.available;
+    const mult = fm.mult;
     if (!Array.isArray(trades) || trades.length === 0) {
       return {
         valid: false,
@@ -590,22 +646,28 @@
     let buyVolUsd = 0;
     let sellVolUsd = 0;
     let cumDelta = 0;
+    let buyRaw = 0;
+    let sellRaw = 0;
     const series = [];
 
     for (const t of sorted) {
-      const usd = t.px * t.sz * mult;
+      const raw = fm.inverse ? t.sz : t.px * t.sz;
+      const usd = na ? 0 : raw * mult;
       if (t.side === "buy") {
         buyVolUsd += usd;
+        buyRaw += raw;
         cumDelta += usd;
       } else {
         sellVolUsd += usd;
+        sellRaw += raw;
         cumDelta -= usd;
       }
-      series.push({ ts: t.ts, cumDelta: Number(cumDelta.toFixed(2)), px: t.px });
+      series.push({ ts: t.ts, cumDelta: na ? null : Number(cumDelta.toFixed(2)), px: t.px });
     }
 
     const totalVolUsd = buyVolUsd + sellVolUsd;
-    const buyPct = totalVolUsd > 0 ? (buyVolUsd / totalVolUsd) * 100 : 50;
+    const totalRaw = buyRaw + sellRaw;
+    const buyPct = totalRaw > 0 ? (buyRaw / totalRaw) * 100 : 50;
     const sellPct = 100 - buyPct;
     const netDeltaUsd = buyVolUsd - sellVolUsd;
     let statusLabel = "Flux équilibré";
@@ -615,10 +677,12 @@
     return {
       valid: true,
       tradeCount: sorted.length,
-      buyVolUsd: Number(buyVolUsd.toFixed(2)),
-      sellVolUsd: Number(sellVolUsd.toFixed(2)),
-      totalVolUsd: Number(totalVolUsd.toFixed(2)),
-      netDeltaUsd: Number(netDeltaUsd.toFixed(2)),
+      buyVolUsd: na ? null : Number(buyVolUsd.toFixed(2)),
+      sellVolUsd: na ? null : Number(sellVolUsd.toFixed(2)),
+      totalVolUsd: na ? null : Number(totalVolUsd.toFixed(2)),
+      netDeltaUsd: na ? null : Number(netDeltaUsd.toFixed(2)),
+      notionalUnavailable: na,
+      notionalStatus: fm.kind,
       buyPct: Number(buyPct.toFixed(1)),
       sellPct: Number(sellPct.toFixed(1)),
       statusLabel,
@@ -703,8 +767,10 @@
     };
   }
 
-  function computeLiquidationsSummary(liqData, ctVal) {
-    const mult = Number.isFinite(Number(ctVal)) && Number(ctVal) > 0 ? Number(ctVal) : 1;
+  function computeLiquidationsSummary(liqData, ctVal, opts) {
+    const fm = resolveFlowMultiplier(ctVal, opts);
+    const na = !fm.available;
+    const mult = fm.mult;
     const details = [];
     if (Array.isArray(liqData)) {
       for (const block of liqData) {
@@ -736,6 +802,8 @@
     let shortLiqUsd = 0;
     let longCount = 0;
     let shortCount = 0;
+    let longRaw = 0;
+    let shortRaw = 0;
     const parsed = [];
 
     for (const d of details) {
@@ -743,23 +811,26 @@
       const sz = Number(d.sz);
       const ts = Number(d.ts || d.time) || 0;
       if (!Number.isFinite(px) || px <= 0 || !Number.isFinite(sz) || sz <= 0) continue;
-      const usd = px * sz * mult;
+      const raw = fm.inverse ? sz : px * sz;
+      const usd = na ? 0 : raw * mult;
       const posSideRaw = String(d.posSide || "").toLowerCase();
       const sideRaw = String(d.side || "").toLowerCase();
       // In OKX liquidation-orders: posSide === "long" (or side === "sell" closing a long) => Long liquidated
       const isLongLiq = posSideRaw === "long" || (!posSideRaw && sideRaw === "sell");
       if (isLongLiq) {
         longLiqUsd += usd;
+        longRaw += raw;
         longCount++;
       } else {
         shortLiqUsd += usd;
+        shortRaw += raw;
         shortCount++;
       }
       parsed.push({
         ts,
         posSide: isLongLiq ? "LONG" : "SHORT",
         price: px,
-        usd: Number(usd.toFixed(2))
+        usd: na ? null : Number(usd.toFixed(2))
       });
     }
 
@@ -781,7 +852,8 @@
 
     parsed.sort((a, b) => b.ts - a.ts);
     const totalLiqUsd = longLiqUsd + shortLiqUsd;
-    const longPct = totalLiqUsd > 0 ? (longLiqUsd / totalLiqUsd) * 100 : 50;
+    const totalRaw = longRaw + shortRaw;
+    const longPct = totalRaw > 0 ? (longRaw / totalRaw) * 100 : 50;
     const shortPct = 100 - longPct;
     let dominantLabel = "Liquidations équilibrées";
     if (longPct >= 60) dominantLabel = "Liquidations Long dominantes";
@@ -790,9 +862,11 @@
     return {
       valid: true,
       count: parsed.length,
-      longLiqUsd: Number(longLiqUsd.toFixed(2)),
-      shortLiqUsd: Number(shortLiqUsd.toFixed(2)),
-      totalLiqUsd: Number(totalLiqUsd.toFixed(2)),
+      longLiqUsd: na ? null : Number(longLiqUsd.toFixed(2)),
+      shortLiqUsd: na ? null : Number(shortLiqUsd.toFixed(2)),
+      totalLiqUsd: na ? null : Number(totalLiqUsd.toFixed(2)),
+      notionalUnavailable: na,
+      notionalStatus: fm.kind,
       longCount,
       shortCount,
       longPct: Number(longPct.toFixed(1)),

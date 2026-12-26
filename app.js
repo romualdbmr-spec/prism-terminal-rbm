@@ -1354,6 +1354,7 @@
   // =========================================================================
   function updateTickerUI(tk) {
     if (state.externalFeedActive || state.coldTrainingActive) return;
+    if (tk && tk.instId && state.instId && String(tk.instId) !== String(state.instId)) return;
     state.ticker = tk;
     const last = Number(tk.last);
     const open24 = Number(tk.open24h);
@@ -6298,9 +6299,11 @@
     }
 
     try {
-      const [oiResp, bookResp] = await Promise.all([
+      const [oiResp, bookResp, bookCtVal] = await Promise.all([
         isSwap ? fetch(`${OKX_REST}/public/open-interest?instType=SWAP&instId=${encodeURIComponent(instId)}`).then(r => r.json()).catch(() => null) : Promise.resolve(null),
-        fetch(`${OKX_REST}/market/books?instId=${encodeURIComponent(instId)}&sz=20`).then(r => r.json()).catch(() => null)
+        fetch(`${OKX_REST}/market/books?instId=${encodeURIComponent(instId)}&sz=20`).then(r => r.json()).catch(() => null),
+        // Correctif ctVal v02 : spécification { ctVal, ctMult } pour tout dérivé, null si indisponible.
+        getOkxContractSpec(instId)
       ]);
 
       let liveOiUsd = null;
@@ -6320,15 +6323,15 @@
       }
 
       if (V && bookResp && bookResp.code === "0" && Array.isArray(bookResp.data) && bookResp.data[0]) {
-        const ob = V.analyzeOrderBook(bookResp.data[0]);
+        const ob = V.analyzeOrderBook(bookResp.data[0], { instId, ctVal: bookCtVal ? bookCtVal.ctVal : null, ctMult: bookCtVal ? bookCtVal.ctMult : null });
         if (ob.valid) {
           setT("derivSpread", ob.spreadPct !== null ? fmtNum(ob.spreadPct, 4) + " %" : "n.d.");
           const bBar = document.getElementById("derivBidBar");
           const aBar = document.getElementById("derivAskBar");
           if (bBar) bBar.style.width = ob.bidPct.toFixed(1) + "%";
           if (aBar) aBar.style.width = ob.askPct.toFixed(1) + "%";
-          setT("derivBidPctLbl", `Bid ${ob.bidPct.toFixed(1)} % (${fmtCompactUsd(ob.totalBidUsd)})`);
-          setT("derivAskPctLbl", `Ask ${ob.askPct.toFixed(1)} % (${fmtCompactUsd(ob.totalAskUsd)})`);
+          setT("derivBidPctLbl", `Bid ${ob.bidPct.toFixed(1)} % (${fmtBookNotionalUsd(ob.totalBidUsd)})`);
+          setT("derivAskPctLbl", `Ask ${ob.askPct.toFixed(1)} % (${fmtBookNotionalUsd(ob.totalAskUsd)})`);
           const imbBadge = document.getElementById("derivImbBadge");
           if (imbBadge) {
             const diff = ob.bidPct - 50;
@@ -6338,7 +6341,7 @@
           const renderWalls = (elId, walls) => {
             const el = document.getElementById(elId);
             if (!el) return;
-            el.innerHTML = walls.map(w => `<div class="wall-row"><span>${fmtPx(w.price)}</span><strong>${fmtCompactUsd(w.notional)}</strong></div>`).join("");
+            el.innerHTML = walls.map(w => `<div class="wall-row"><span>${fmtPx(w.price)}</span><strong>${fmtBookNotionalUsd(w.notional)}</strong></div>`).join("");
           };
           renderWalls("derivBidWalls", ob.topBids);
           renderWalls("derivAskWalls", ob.topAsks);
@@ -7137,14 +7140,16 @@
 
     const isSwap = instId.endsWith("-SWAP");
     try {
-      const [c4h, c1h, c15, ticker, funding, oiResp, bookResp] = await Promise.all([
+      const [c4h, c1h, c15, ticker, funding, oiResp, bookResp, bookCtVal] = await Promise.all([
         fetchOkxCandles(instId, "4H", 1).catch(() => []),
         fetchOkxCandles(instId, "1H", 1).catch(() => []),
         fetchOkxCandles(instId, "15m", 1).catch(() => []),
         fetchOkxTicker(instId).catch(() => null),
         isSwap ? fetchOkxFunding(instId).catch(() => null) : Promise.resolve(null),
         isSwap ? fetch(`${OKX_REST}/public/open-interest?instType=SWAP&instId=${encodeURIComponent(instId)}`).then((r) => r.json()).catch(() => null) : Promise.resolve(null),
-        fetch(`${OKX_REST}/market/books?instId=${encodeURIComponent(instId)}&sz=20`).then((r) => r.json()).catch(() => null)
+        fetch(`${OKX_REST}/market/books?instId=${encodeURIComponent(instId)}&sz=20`).then((r) => r.json()).catch(() => null),
+        // Correctif ctVal v02 : spécification { ctVal, ctMult } pour tout dérivé, null si indisponible.
+        getOkxContractSpec(instId)
       ]);
       if (seq !== analysisReqSeq) return;
 
@@ -7160,6 +7165,8 @@
         funding,
         openInterest,
         orderBook,
+        ctVal: bookCtVal ? bookCtVal.ctVal : null,
+        ctMult: bookCtVal ? bookCtVal.ctMult : null,
         nowMs: Date.now()
       });
       latestCryptoAnalysis = a;
@@ -7179,11 +7186,11 @@
         ? `<div class="analysis-walls-grid">
             <div class="analysis-wall-col">
               <h4>Murs Bid (${Math.round(ob.bidPct)} %)</h4>
-              ${ob.topBids.map((w) => `<div class="analysis-wall-row bid"><span>${escapeHtmlV080(V9.formatSmartPrice(w.price))}</span><strong>${escapeHtmlV080(V9.formatCompactUsd(w.notional))}</strong></div>`).join("")}
+              ${ob.topBids.map((w) => `<div class="analysis-wall-row bid"><span>${escapeHtmlV080(V9.formatSmartPrice(w.price))}</span><strong>${escapeHtmlV080(fmtBookNotionalUsd(w.notional))}</strong></div>`).join("")}
             </div>
             <div class="analysis-wall-col">
               <h4>Murs Ask (${Math.round(ob.askPct)} %)</h4>
-              ${ob.topAsks.map((w) => `<div class="analysis-wall-row ask"><span>${escapeHtmlV080(V9.formatSmartPrice(w.price))}</span><strong>${escapeHtmlV080(V9.formatCompactUsd(w.notional))}</strong></div>`).join("")}
+              ${ob.topAsks.map((w) => `<div class="analysis-wall-row ask"><span>${escapeHtmlV080(V9.formatSmartPrice(w.price))}</span><strong>${escapeHtmlV080(fmtBookNotionalUsd(w.notional))}</strong></div>`).join("")}
             </div>
           </div>`
         : "";
@@ -7592,18 +7599,58 @@
     return list;
   }
 
-  async function getOkxCtVal(instId) {
-    if (!instId || !instId.endsWith("-SWAP")) return 1;
-    if (ctValCache[instId]) return ctValCache[instId];
+  // Correctif ctVal v02 (proposition, non appliquée) : spécification de contrat.
+  // Spot : ctVal = 1 exact (la taille est en devise de base), aucun appel.
+  // Dérivé (-SWAP, ou FUTURES hors -SWAP : X-Perp, datés) : ctVal et ctMult lus sur
+  // /public/instruments (instType=SWAP ou instType=FUTURES). Absent, invalide ou erreur : null.
+  // Jamais de repli silencieux à 1 sur un dérivé.
+  function okxPositiveNumber(x) {
+    const v = (typeof x === "number") ? x : ((typeof x === "string" && x.trim() !== "") ? Number(x) : NaN);
+    return (Number.isFinite(v) && v > 0) ? v : null;
+  }
+
+  function okxContractInstType(instId) {
+    const id = String(instId || "").trim().toUpperCase();
+    if (!id) return null;
+    if (id.endsWith("-SWAP")) return "SWAP";
+    if (/_UM[_-]|-\d{6}$/.test(id)) return "FUTURES";
+    return null;
+  }
+
+  async function getOkxContractSpec(instId) {
+    const t = okxContractInstType(instId);
+    if (!t) return { ctVal: 1, ctMult: 1, ctType: "spot" };
+    const id = String(instId).trim().toUpperCase();
+    if (ctValCache[id]) return ctValCache[id];
     try {
-      const r = await fetch(`${OKX_REST}/public/instruments?instType=SWAP&instId=${encodeURIComponent(instId)}`).then(x => x.json());
-      const ctVal = Number(r?.data?.[0]?.ctVal);
-      if (Number.isFinite(ctVal) && ctVal > 0) {
-        ctValCache[instId] = ctVal;
-        return ctVal;
+      const r = await fetch(`${OKX_REST}/public/instruments?instType=${t}&instId=${encodeURIComponent(id)}`).then(x => x.json());
+      const row = r?.data?.[0];
+      const ctVal = okxPositiveNumber(row?.ctVal);
+      const multRaw = row?.ctMult;
+      const ctMult = (multRaw === undefined || multRaw === null || multRaw === "") ? 1 : okxPositiveNumber(multRaw);
+      if (r?.code === "0" && row && String(row.instId || id).toUpperCase() === id && ctVal !== null && ctMult !== null) {
+        const spec = { ctVal, ctMult, ctType: String(row.ctType || "") };
+        ctValCache[id] = spec;
+        return spec;
       }
     } catch (_) {}
-    return 1;
+    return null;
+  }
+
+  async function getOkxCtValStrict(instId) {
+    const spec = await getOkxContractSpec(instId);
+    return spec ? spec.ctVal : null;
+  }
+
+  // Affichage d'un notionnel de carnet : "n.d." si indisponible, sinon format compact existant.
+  function fmtBookNotionalUsd(v) {
+    if (v === null || v === undefined || !Number.isFinite(Number(v))) return "n.d.";
+    return fmtCompactUsd(v);
+  }
+
+  // Correctif ctVal v02 : spot -> 1 ; dérivé -> ctVal valide, sinon null (plus de repli à 1).
+  async function getOkxCtVal(instId) {
+    return getOkxCtValStrict(instId);
   }
 
   function buildAnalysisFlowLineHtml(instId) {
@@ -7612,10 +7659,18 @@
     if (!V10 || !f) return "";
     const parts = [];
     if (f.cvd && f.cvd.valid) {
-      parts.push(`CVD (100 tr.) : ${f.cvd.netDeltaUsd >= 0 ? "+" : ""}${V10.formatCompactUsd(f.cvd.netDeltaUsd)} (${f.cvd.buyPct.toFixed(0)} % acheteurs)`);
+      // Correctif ctVal v03 (R1) : notionnel indisponible (null) -> « n.d. », jamais « +0.00 $ ». Un vrai 0 reste « +0.00 $ ».
+      const deltaTxt = (f.cvd.notionalUnavailable === true || f.cvd.netDeltaUsd === null || f.cvd.netDeltaUsd === undefined)
+        ? "n.d."
+        : `${f.cvd.netDeltaUsd >= 0 ? "+" : ""}${V10.formatCompactUsd(f.cvd.netDeltaUsd)}`;
+      parts.push(`CVD (100 tr.) : ${deltaTxt} (${f.cvd.buyPct.toFixed(0)} % acheteurs)`);
     }
     if (f.liq && f.liq.valid) {
-      parts.push(`Liq. récentes : ${V10.formatCompactUsd(f.liq.totalLiqUsd)} (Longs ${f.liq.longPct.toFixed(0)} %)`);
+      // Correctif ctVal v03 (R1) : notionnel indisponible (null) -> « n.d. », jamais « 0.00 $ ». Un vrai 0 reste « 0.00 $ ».
+      const liqTxt = (f.liq.notionalUnavailable === true || f.liq.totalLiqUsd === null || f.liq.totalLiqUsd === undefined)
+        ? "n.d."
+        : V10.formatCompactUsd(f.liq.totalLiqUsd);
+      parts.push(`Liq. récentes : ${liqTxt} (Longs ${f.liq.longPct.toFixed(0)} %)`);
     }
     if (parts.length === 0) return "";
     return `<div class="analysis-flow-line"><strong>Flux d'ordres OKX :</strong> ${escapeHtmlV080(parts.join(" · "))}</div>`;
@@ -7625,6 +7680,9 @@
     const V10 = window.PrismV100;
     if (!V10 || !instId) return;
     const isSwap = instId.endsWith("-SWAP");
+    // Correctif ctVal v02 : les FUTURES hors -SWAP (X-Perp, datés) sont des dérivés, pas du spot.
+    const derivType = okxContractInstType(instId);
+    const isDeriv = derivType !== null;
     const uly = instId.replace(/-SWAP$/i, "");
     const setT = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
 
@@ -7642,12 +7700,12 @@
         oiPctEl.textContent = `${sign}${oiSummary.oiChangePct.toFixed(2)} % (${oiSummary.pointsCount} pts)`;
         oiPctEl.className = "status-tag " + (oiSummary.oiChangePct > 0.05 ? "bull" : (oiSummary.oiChangePct < -0.05 ? "bear" : "neutral"));
       } else {
-        oiPctEl.textContent = isSwap ? `${oiSummary.pointsCount} pt` : "Spot";
+        oiPctEl.textContent = isSwap ? `${oiSummary.pointsCount} pt` : (isDeriv ? "n.d." : "Spot");
         oiPctEl.className = "status-tag neutral";
       }
     }
     if (oiRegEl) {
-      oiRegEl.textContent = isSwap ? oiSummary.regimeLabel : "Paire Spot (sans Open Interest dérivés).";
+      oiRegEl.textContent = isSwap ? oiSummary.regimeLabel : (isDeriv ? "Historique Open Interest non chargé pour ce contrat FUTURES." : "Paire Spot (sans Open Interest dérivés).");
       oiRegEl.className = "oi-regime-pill " + (isSwap ? oiSummary.regimeTone : "");
     }
     if (oiChartEl) {
@@ -7658,16 +7716,26 @@
 
     // 2. Fetch ctVal, recent trades (CVD), and recent liquidations (SWAP)
     try {
-      const [ctVal, tradesResp, liqResp] = await Promise.all([
-        getOkxCtVal(instId),
+      const [spec, tradesResp, liqResp] = await Promise.all([
+        getOkxContractSpec(instId),
         fetch(`${OKX_REST}/market/trades?instId=${encodeURIComponent(instId)}&limit=100`).then(r => r.json()).catch(() => null),
         isSwap
           ? fetch(`${OKX_REST}/public/liquidation-orders?instType=SWAP&state=filled&uly=${encodeURIComponent(uly)}&limit=40`).then(r => r.json()).catch(() => null)
-          : Promise.resolve(null)
+          : (derivType === "FUTURES"
+            ? fetch(`${OKX_REST}/public/liquidation-orders?instType=FUTURES&state=filled&instFamily=${encodeURIComponent(instId.trim().toUpperCase().replace(/-\d{6}$/, ""))}&limit=40`).then(r => r.json()).catch(() => null)
+            : Promise.resolve(null))
       ]);
+      const flowOpts = { instId, ctMult: spec ? spec.ctMult : null };
+      const flowCtVal = spec ? spec.ctVal : null;
+      // Une réponse FUTURES peut couvrir plusieurs échéances de la même famille : ne garder que l'instrument affiché.
+      let liqData = liqResp?.code === "0" && Array.isArray(liqResp.data) ? liqResp.data : [];
+      if (derivType === "FUTURES") {
+        const want = instId.trim().toUpperCase();
+        liqData = liqData.filter(b => b && String(b.instId || "").toUpperCase() === want);
+      }
 
-      const cvd = V10.computeCvdFromTrades(tradesResp?.code === "0" ? tradesResp.data : [], isSwap ? ctVal : 1);
-      const liq = V10.computeLiquidationsSummary(liqResp?.code === "0" ? liqResp.data : [], ctVal);
+      const cvd = V10.computeCvdFromTrades(tradesResp?.code === "0" ? tradesResp.data : [], flowCtVal, flowOpts);
+      const liq = V10.computeLiquidationsSummary(liqData, flowCtVal, flowOpts);
       latestOrderFlow[instId] = { cvd, liq, oiSummary, ts: Date.now() };
 
       // Render CVD
@@ -7682,12 +7750,14 @@
         }
         if (cvdBuyBar) cvdBuyBar.style.width = cvd.buyPct.toFixed(1) + "%";
         if (cvdSellBar) cvdSellBar.style.width = cvd.sellPct.toFixed(1) + "%";
-        setT("derivCvdBuyLbl", `Acheteurs ${cvd.buyPct.toFixed(1)} % (${V10.formatCompactUsd(cvd.buyVolUsd)})`);
-        setT("derivCvdSellLbl", `Vendeurs ${cvd.sellPct.toFixed(1)} % (${V10.formatCompactUsd(cvd.sellVolUsd)})`);
-        setT("derivCvdDelta", (cvd.netDeltaUsd >= 0 ? "+" : "") + V10.formatCompactUsd(cvd.netDeltaUsd));
-        setT("derivCvdVol", V10.formatCompactUsd(cvd.totalVolUsd));
+        setT("derivCvdBuyLbl", `Acheteurs ${cvd.buyPct.toFixed(1)} % (${fmtBookNotionalUsd(cvd.buyVolUsd)})`);
+        setT("derivCvdSellLbl", `Vendeurs ${cvd.sellPct.toFixed(1)} % (${fmtBookNotionalUsd(cvd.sellVolUsd)})`);
+        setT("derivCvdDelta", cvd.netDeltaUsd === null ? "n.d." : (cvd.netDeltaUsd >= 0 ? "+" : "") + V10.formatCompactUsd(cvd.netDeltaUsd));
+        setT("derivCvdVol", fmtBookNotionalUsd(cvd.totalVolUsd));
         if (cvdChart) {
-          cvdChart.innerHTML = V10.renderSparklineSvg(cvd.series.map(p => p.cumDelta), { height: 76, includeZero: true, ariaLabel: "Courbe CVD OKX" });
+          cvdChart.innerHTML = cvd.notionalUnavailable
+            ? '<div class="svg-empty">Notionnel indisponible (ctVal non disponible) : courbe CVD non tracée.</div>'
+            : V10.renderSparklineSvg(cvd.series.map(p => p.cumDelta), { height: 76, includeZero: true, ariaLabel: "Courbe CVD OKX" });
         }
       } else {
         if (cvdBadge) { cvdBadge.textContent = "Indisponible"; cvdBadge.className = "status-tag neutral"; }
@@ -7708,24 +7778,24 @@
         }
         if (liqLongBar) liqLongBar.style.width = liq.longPct.toFixed(1) + "%";
         if (liqShortBar) liqShortBar.style.width = liq.shortPct.toFixed(1) + "%";
-        setT("derivLiqLongLbl", `Longs liquidés : ${V10.formatCompactUsd(liq.longLiqUsd)} (${liq.longCount})`);
-        setT("derivLiqShortLbl", `Shorts liquidés : ${V10.formatCompactUsd(liq.shortLiqUsd)} (${liq.shortCount})`);
+        setT("derivLiqLongLbl", `Longs liquidés : ${fmtBookNotionalUsd(liq.longLiqUsd)} (${liq.longCount})`);
+        setT("derivLiqShortLbl", `Shorts liquidés : ${fmtBookNotionalUsd(liq.shortLiqUsd)} (${liq.shortCount})`);
         if (liqList) {
           liqList.innerHTML = liq.recentLevels.map(lv => {
             const tStr = window.PrismLotB ? window.PrismLotB.formatParisTimeHM(lv.ts) : "";
             return `<div class="liq-row">
               <span class="liq-side ${lv.posSide === "LONG" ? "long" : "short"}">${lv.posSide}</span>
               <span>${fmtPx(lv.price)}</span>
-              <strong>${V10.formatCompactUsd(lv.usd)}</strong>
+              <strong>${fmtBookNotionalUsd(lv.usd)}</strong>
               <span class="perf-trade-meta">${escapeHtmlV080(tStr)}</span>
             </div>`;
           }).join("");
         }
       } else {
-        if (liqBadge) { liqBadge.textContent = isSwap ? "Aucune récente" : "Spot"; liqBadge.className = "status-tag neutral"; }
-        setT("derivLiqLongLbl", "Longs liquidés : 0 $");
-        setT("derivLiqShortLbl", "Shorts liquidés : 0 $");
-        if (liqList) liqList.innerHTML = `<p class="empty-msg">${isSwap ? "Aucune liquidation récente renvoyée par OKX pour cette paire." : "Paire Spot (sans liquidations perpétuels)."}</p>`;
+        if (liqBadge) { liqBadge.textContent = isDeriv ? "Aucune récente" : "Spot"; liqBadge.className = "status-tag neutral"; }
+        setT("derivLiqLongLbl", isDeriv ? "Longs liquidés : n.d." : "Longs liquidés : 0 $");
+        setT("derivLiqShortLbl", isDeriv ? "Shorts liquidés : n.d." : "Shorts liquidés : 0 $");
+        if (liqList) liqList.innerHTML = `<p class="empty-msg">${isDeriv ? "Aucune liquidation récente renvoyée par OKX pour cet instrument." : "Paire Spot (sans liquidations de dérivés)."}</p>`;
       }
     } catch (_) {
       // Silent neutral fallback, zero console errors
