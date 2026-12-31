@@ -204,7 +204,7 @@
     if (capital > 0 && netLossPctOfCapital > 1.0) {
       warnings.push({
         level: "warn",
-        text: "Repère pédagogique : perte nette (" + fmtFr(netLossPctOfCapital, 2) + " % du capital) supérieure au repère prudent de 1,00 %."
+        text: "Repère pédagogique : perte nette estimée selon vos hypothèses (" + fmtFr(netLossPctOfCapital, 2) + " % du capital) supérieure au repère prudent de 1,00 %."
       });
     }
     if (effectiveLeverage > 1.0001 || leverage > 1) {
@@ -870,13 +870,16 @@
     function publishActiveSource() {
       let kind = uiState.assetClass === "crypto" ? "crypto"
         : (uiState.assetClass === "forex" && !uiState.nonCryptoDemo ? "forex" : "demo");
-      let label = ACTIVE_SOURCE_LABELS[kind];
+      let label = kind === "crypto" && typeof window.__PRISM_OKX_SOURCE_LABEL__ === "function"
+        ? window.__PRISM_OKX_SOURCE_LABEL__() : ACTIVE_SOURCE_LABELS[kind];
       if (uiState.cold.active) {
         if (uiState.cold.demoData) {
           kind = "demo";
           label = ACTIVE_SOURCE_LABELS.demo;
         } else if (kind === "crypto") {
-          label = "Source : OKX · données historiques · entraînement";
+          label = typeof window.__PRISM_OKX_SOURCE_LABEL__ === "function"
+            ? window.__PRISM_OKX_SOURCE_LABEL__().replace(/ · temps réel$/, "") + " · données historiques · entraînement"
+            : "Source : OKX · données historiques · entraînement";
         }
       }
       window.__PRISM_ACTIVE_SOURCE__ = kind === "crypto" && !uiState.cold.active
@@ -1072,10 +1075,10 @@
       const mcPressNote = $("mcPressureLiveNote");
       if (mcPressNote) {
         if (!pressureAvail) {
-          mcPressNote.textContent = "Indice de Pression PRISM : donnée indisponible (— / 100) · Validation impossible sans flux actif.";
+          mcPressNote.textContent = "Indice de Pression PRISM · 4 piliers : donnée indisponible (— / 100) · Validation impossible sans flux actif.";
         } else {
           const scoreTxt = (pScoreEl.textContent || "—").trim();
-          mcPressNote.textContent = "Indice de Pression PRISM actuel : " + (scoreTxt.includes("/ 100") ? scoreTxt : scoreTxt + " / 100") + " · Mesure d'intensité sans direction.";
+          mcPressNote.textContent = "Indice de Pression PRISM · 4 piliers actuel : " + (scoreTxt.includes("/ 100") ? scoreTxt : scoreTxt + " / 100") + " · Mesure d'intensité sans direction.";
         }
       }
 
@@ -1713,7 +1716,7 @@
             if (nonCryptoPills) nonCryptoPills.classList.add("hidden");
             if (srcBar) {
               srcBar.classList.remove("hidden");
-              srcBar.innerHTML = '<strong>Crypto</strong> <span class="v130-live-badge">Source : OKX · temps réel</span> <span class="v130-live-badge">Lecture seule</span> <span class="v130-src-text">' + escHtml(OKX_NON_AFFILIATION) + '</span>';
+              srcBar.innerHTML = '<strong>Crypto</strong> <span class="v130-live-badge">' + escHtml(typeof window.__PRISM_OKX_SOURCE_LABEL__ === "function" ? window.__PRISM_OKX_SOURCE_LABEL__() : "Source : OKX · temps réel") + '</span> <span class="v130-live-badge">Lecture seule</span> <span class="v130-src-text">' + escHtml(OKX_NON_AFFILIATION) + '</span>';
             }
             const activeCrypto = document.querySelector("#assetPills .pill.active") || document.querySelector("#assetPills .pill");
             if (activeCrypto) activeCrypto.click();

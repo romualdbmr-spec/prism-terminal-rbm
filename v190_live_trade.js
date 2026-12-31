@@ -839,7 +839,7 @@
         if (th.stop.hasStop) {
           const stopBad = th.stop.stopOnCorrectSide !== true;
           k.push('<div class="v190-kpi' + (th.stop.crossed || stopBad ? " alert" : "") + '"><span>' + (stopBad ? 'Stop enregistré' : 'Distance restante jusqu\'au stop') + '</span><strong>' + esc(api.stopDistanceLabel(th.stop)) + '</strong><small>stop ' + esc(api.fmtPx(th.stop.stop)) + (th.stop.distFromPriceAtr !== null ? ' · ' + esc(api.fmtNum(th.stop.distFromPriceAtr, 1)) + '× ATR ' + esc(tf) : '') + '</small></div>');
-          k.push('<div class="v190-kpi' + (th.stop.riskAbovePerTrade === true ? " alert" : "") + '"><span>Risque estimé au stop selon vos hypothèses (frais inclus)</span><strong>' + (th.stop.riskUsdc === null ? (th.stop.stopOnCorrectSide ? 'Taille non renseignée' : api.STOP_INVALID_LABEL) : esc(priv(api.fmtUsdc(th.stop.riskUsdc)))) + '</strong><small>' + (th.stop.riskPctOfCapital === null ? (capital === null || !(capital > 0) ? 'capital non renseigné' : '—') : esc(api.fmtNum(th.stop.riskPctOfCapital, 2)) + ' % du capital · limite 1 % / trade') + '</small></div>');
+          k.push('<div class="v190-kpi' + (th.stop.riskAbovePerTrade === true ? " alert" : "") + '"><span>Perte nette estimée selon vos hypothèses · risque estimé au stop (frais 0,12 % A/R inclus, hors glissement)</span><strong>' + (th.stop.riskUsdc === null ? (th.stop.stopOnCorrectSide ? 'Taille non renseignée' : api.STOP_INVALID_LABEL) : esc(priv(api.fmtUsdc(th.stop.riskUsdc)))) + '</strong><small>' + (th.stop.riskPctOfCapital === null ? (capital === null || !(capital > 0) ? 'capital non renseigné' : '—') : esc(api.fmtNum(th.stop.riskPctOfCapital, 2)) + ' % du capital · limite 1 % / trade') + '</small></div>');
         } else {
           k.push('<div class="v190-kpi"><span>Distance restante jusqu\'au stop</span><strong>Aucun stop enregistré</strong><small>risque au stop non calculable</small></div>');
         }
@@ -877,7 +877,7 @@
           corrNote = "4 h · N = " + cr.n + " rendements";
         }
         ctxHtml = '<div class="v190-kpis">' +
-          '<div class="v190-kpi"><span>Indice de Pression PRISM</span><strong>' + esc(pr) + '</strong><small>intensité, sans direction</small></div>' +
+          '<div class="v190-kpi"><span>Indice de volatilité et d’activité · ATR, volume, dispersion</span><strong>' + esc(pr) + '</strong><small>intensité, sans direction</small></div>' +
           '<div class="v190-kpi"><span>ATR % 15 min</span><strong>' + esc(a15) + '</strong><small>amplitude moyenne récente</small></div>' +
           '<div class="v190-kpi"><span>Volume relatif vs moyenne 20</span><strong>' + esc(rv) + '</strong><small>15 min</small></div>' +
           '<div class="v190-kpi"><span>Régime de volatilité</span><strong>' + esc(rg) + '</strong><small>constat descriptif</small></div>' +

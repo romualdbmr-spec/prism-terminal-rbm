@@ -314,7 +314,7 @@ check("[statique] localStorage pour les alertes", ui.includes("localStorage"));
   check("[R5] source renseignée", typeof ev.source === "string" && ev.source.length > 10);
   check("[R5] mention et source affichées dans l'onglet", ui.includes("v210EventsNote") && ui.includes("eventsMeta.calendarStatus") && ui.includes("eventsMeta.source"));
   check("[O1] invalidation du verdict câblée", ui.includes("Modifié — cliquez sur Vérifier le cadre") && ui.includes('formEl.addEventListener("input"'));
-  check("[R2] ui_v140.js en ?v=2.1.0 et v170_ui.js en ?v=2.1.3", html.includes('ui_v140.js?v=2.1.0') && html.includes('v170_ui.js?v=2.1.3'));
+  check("[R2] ui_v140.js en ?v=2.1.0 et v170_ui.js en ?v=2.1.5", html.includes('ui_v140.js?v=2.1.0') && html.includes('v170_ui.js?v=2.1.5'));
 }
 
 const summary = { pass, fail, total: pass + fail, metricsCases: metrics.length, formCases: forms.length, formIndeterminate: formIndet, alertCases: alertCases.length, oracleStatusDistribution: statusCount, failures };

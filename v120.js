@@ -1,6 +1,6 @@
 /* PRISM Terminal v1.2.0 — Modules interactifs pédagogiques (100 % local, zéro signal)
  * 1. Simulateur de risque interactif (curseurs + saisie directe, risque USDC, R:R, invalidation)
- * 2. Indice de Pression PRISM cliquable (score 0–100 + 4 piliers dépliables avec sparkline 7 j)
+ * 2. Indice de Pression PRISM · 4 piliers cliquable (score 0–100 + 4 piliers dépliables avec sparkline 7 j)
  * 3. Superposition multi-actifs (Base 100 : BTC, ETH, Nasdaq, DXY, Taux réels US 10A FRED DFII10)
  * 4. Calques Chartisme & SMC activables à la carte (Liquidité/Sweep, FVG, BOS/CHoCH, Invalidation)
  * 5. Bulles pédagogiques « Comprendre en 1 clic » (Ce que ça mesure + Ce qui l'invalide)
@@ -70,8 +70,8 @@
   // -------------------------------------------------------------------------
   const HELP_CATALOG = {
     pressure: {
-      title: "Indice de Pression PRISM (0–100)",
-      measures: "Synthèse pédagogique de 4 piliers publics (Structure/Tendance, Momentum/Volatilité, Levier/Flux OKX publics, Macro/Taux réels) pour situer le niveau de tension du contexte, sans donner de signal.",
+      title: "Indice de Pression PRISM · 4 piliers (0–100)",
+      measures: "Synthèse pédagogique de 4 piliers publics (Structure/Tendance, Momentum/Volatilité, Levier/Flux OKX publics, Macro/Taux réels) pour situer le niveau de tension du contexte, sans donner de signal. À distinguer de l’« Indice de volatilité et d’activité · ATR, volume, dispersion », calculé autrement (ATR 15 min 35 %, ATR 4 h 25 %, volume relatif 25 %, dispersion 15 %).",
       invalidates: "Un changement brusque de régime (annonce macro majeure, cassure de structure Daily ou pic soudain de volatilité/funding) rend obsolète le score précédent."
     },
     riskSim: {
@@ -93,11 +93,6 @@
       title: "Radar conditions PRISM",
       measures: "Compte objectivement combien des 4 filtres de contexte (MTF, Retournement, Funding, Session) sont alignés dans un sens ou dans l'autre.",
       invalidates: "Un score élevé ne garantit aucun mouvement futur : un événement macro ou une perte de liquidité peut retourner l'ensemble des critères en quelques bougies."
-    },
-    n55: {
-      title: "ÉTAT N55 · 4H (v1.4d)",
-      measures: "Suit le canal de Donchian 55/27 sur bougies 4H fermées filtré par le rang centile ATR 14 (≤ 50 %) afin d'identifier les phases de compression ou d'expansion.",
-      invalidates: "Un rang ATR supérieur à 50 % (volatilité déjà étendue) ou une réintégration immédiate dans le canal invalide la lecture de cassure."
     },
     mtf: {
       title: "Retournement MTF (v3 · 5 UT)",
@@ -551,7 +546,7 @@
   }
 
   // -------------------------------------------------------------------------
-  // MODULE 2 : INDICE DE PRESSION PRISM CLIQUABLE (0–100 + 4 PILIERS)
+  // MODULE 2 : INDICE DE PRESSION PRISM · 4 PILIERS CLIQUABLE (0–100 + 4 PILIERS)
   // -------------------------------------------------------------------------
   function buildSparklineSvg(values, color) {
     if (!values || values.length < 2) {
@@ -586,7 +581,7 @@
       const mtf = st.latestMtfEvals;
       p1Score = (mtf.allBull || mtf.allBear) ? 76 : 56;
       const dir = mtf.allBull ? "alignée haussière" : mtf.allBear ? "alignée baissière" : "mixte / en transition";
-      p1Detail = "Structure " + dir + " (" + ((mtf.trends || []).join(" / ") || "MTF") + "). Plus les unités convergent, plus la pression directionnelle est marquée.";
+      p1Detail = "Structure " + dir + " (" + ((mtf.trends || []).join(" / ") || "MTF") + "). Plus les unités de temps sont alignées dans le même sens, plus la structure est nette ; ce pilier décrit la structure constatée, sans indiquer la suite.";
     }
     if (lastCloses7.length >= 2) {
       const base = lastCloses7[0] || 1;
@@ -601,12 +596,12 @@
     let p2Score = 55;
     let p2Detail = "Mesure la compression de volatilité (rang ATR 4H) et la tension du RSI 14.";
     const rsi = st && st.latestRsi != null ? Number(st.latestRsi) : null;
-    const atrPct = st && st.latestN55 && st.latestN55.pct != null ? Number(st.latestN55.pct) * 100 : null;
+    const atrPct = st && st.latestAtrRank4h && st.latestAtrRank4h.pct != null ? Number(st.latestAtrRank4h.pct) * 100 : null;
     if (atrPct !== null || rsi !== null) {
       const compTerm = atrPct !== null ? clamp(100 - atrPct, 10, 95) : 55;
       const rsiTerm = rsi !== null ? clamp(Math.abs(rsi - 50) * 2.2 + 25, 20, 90) : 50;
       p2Score = Math.round(compTerm * 0.65 + rsiTerm * 0.35);
-      p2Detail = "Rang ATR 4H : " + (atrPct !== null ? fmtFr(atrPct, 1) + " %" : "n.d.") + " · RSI 14 : " + (rsi !== null ? fmtFr(rsi, 1) : "n.d.") + ". Une volatilité comprimée accumule de l'énergie avant expansion.";
+      p2Detail = "Rang ATR 4H : " + (atrPct !== null ? fmtFr(atrPct, 1) + " %" : "n.d.") + " · RSI 14 : " + (rsi !== null ? fmtFr(rsi, 1) : "n.d.") + ". Un rang ATR bas décrit une volatilité comprimée sur les bougies passées, sans annoncer la suite.";
     }
     const p2Series = [];
     if (c1d.length >= 8) {
@@ -702,9 +697,10 @@
     const globalScore = Math.round(pillars.reduce((acc, p) => acc + p.score, 0) / pillars.length);
     let regime = "Neutre / Calme";
     let regimeCls = "neutral";
-    if (globalScore >= 72) { regime = "Tension élevée"; regimeCls = "bear"; }
-    else if (globalScore >= 58) { regime = "Compression / Tension modérée"; regimeCls = "warn"; }
-    else if (globalScore <= 38) { regime = "Détente"; regimeCls = "bull"; }
+    // Badge de régime toujours neutre : aucune couleur verte ou rouge.
+    if (globalScore >= 72) { regime = "Tension élevée"; }
+    else if (globalScore >= 58) { regime = "Compression / Tension modérée"; }
+    else if (globalScore <= 38) { regime = "Détente"; }
 
     return { globalScore, regime, regimeCls, pillars };
   }

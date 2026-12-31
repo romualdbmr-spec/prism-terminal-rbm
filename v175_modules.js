@@ -413,7 +413,7 @@
     g.fillStyle = "#F1F5F9"; g.font = "700 40px -apple-system, Segoe UI, Roboto, sans-serif";
     g.fillText(core().MARKET_CARD_TITLE, 60, 92);
     g.fillStyle = "#94A3B8"; g.font = "400 22px -apple-system, Segoe UI, Roboto, sans-serif";
-    g.fillText(d.asset.name + " (" + d.asset.symbol + "-USDT-SWAP) · Source : données publiques OKX · " + (d.degraded ? "État dégradé (repli local)" : "Source : OKX · temps réel"), 60, 132);
+    g.fillText(d.asset.name + " (" + d.asset.symbol + "-USDT-SWAP) · Source : données publiques OKX · " + (d.degraded ? "État dégradé (repli local)" : "Source : OKX · perpétuel USDT (SWAP) · temps réel"), 60, 132);
     g.fillText("Générée le " + parisStamp() + " · Dernière actualisation : " + d.stamp + " Paris", 60, 164);
     g.strokeStyle = "#1E293B"; g.beginPath(); g.moveTo(60, 188); g.lineTo(1140, 188); g.stroke();
 
@@ -424,7 +424,7 @@
       g.fillStyle = "#E2E8F0"; g.font = "700 40px -apple-system, Segoe UI, Roboto, sans-serif"; g.fillText(value, x + 18, y + 84);
       g.fillStyle = "#94A3B8"; g.font = "400 17px -apple-system, Segoe UI, Roboto, sans-serif"; g.fillText(sub || "", x + 18, y + 114);
     };
-    box(60, 210, 350, 140, "Indice de Pression PRISM (/100)", d.pressure, (d.pressureLabel ? d.pressureLabel + " · " : "") + "constat descriptif");
+    box(60, 210, 350, 140, "Indice de volatilité et d’activité (/100)", d.pressure, (d.pressureLabel ? d.pressureLabel + " · " : "") + "constat descriptif");
     box(425, 210, 350, 140, "ATR% 15 min · 4H", d.atr15 + " · " + d.atr4h, "historique sur 14 barres");
     box(790, 210, 350, 140, "Ratio de Kaufman (0–100 %)", d.kaufman, d.kaufmanLabel);
     box(60, 366, 350, 110, "Volume relatif vs moyenne 20", d.relVol, "historique sur 20 barres");

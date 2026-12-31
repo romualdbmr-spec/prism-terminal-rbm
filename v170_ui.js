@@ -449,6 +449,13 @@
     return "Hors ligne · Données publiques OKX indisponibles";
   }
 
+  function okxLiveSourceLabel(instId) {
+    if (typeof window.__PRISM_OKX_SOURCE_LABEL__ === "function") {
+      try { return instId === undefined ? window.__PRISM_OKX_SOURCE_LABEL__() : window.__PRISM_OKX_SOURCE_LABEL__(instId); } catch (_) {}
+    }
+    return "Source : OKX · temps réel";
+  }
+
   function headerSource() {
     const fluxOff = isFluxOffline();
     const srcCls = (state.isFallback || fluxOff) ? "is-degraded" : "is-live";
@@ -456,14 +463,14 @@
       ? offlineSourceText()
       : state.loadingMarket
       ? "Actualisation OKX…"
-      : (state.isFallback ? "État dégradé · Données d’exemple · pédagogique · pas de cotation en direct · " + state.lastFetchParis : "Source : OKX · temps réel · " + state.lastFetchParis);
+      : (state.isFallback ? "État dégradé · Données d’exemple · pédagogique · pas de cotation en direct · " + state.lastFetchParis : okxLiveSourceLabel() + " · " + state.lastFetchParis);
 
     let active = window.__PRISM_ACTIVE_SOURCE__ || null;
     if (!active) {
       const bridge = window.__PRISM_V120_BRIDGE__;
       const appState = bridge && typeof bridge.getState === "function" ? bridge.getState() : null;
       if (appState && appState.replay && appState.replay.active) {
-        active = { kind: "replay", label: "Source : OKX · données historiques · Replay" };
+        active = { kind: "replay", label: okxLiveSourceLabel().replace(/ · temps réel$/, "") + " · données historiques · Replay" };
       }
     }
     let headerCls = srcCls;
@@ -632,7 +639,7 @@
       ? '<span class="v170-badge warn">Hors ligne</span>'
       : state.isFallback
       ? '<span class="v170-badge warn">Données d’exemple · pédagogique · pas de cotation en direct</span>'
-      : '<span class="v170-badge ok">Source : OKX · temps réel</span>';
+      : '<span class="v170-badge ok">' + esc(okxLiveSourceLabel(state.selectedInstId)) + '</span>';
 
     const rangeRows = (m && Array.isArray(m.rangePositions) ? m.rangePositions : []).map((r) => {
       const pct = r.pct !== null ? r.pct : 0;
@@ -680,7 +687,7 @@
       // 4 INDICATEURS PRINCIPAUX PRISM
       '<div class="v170-grid-4">',
       '  <div class="v170-card">',
-      '    <div class="v170-card-head"><h2 class="v170-card-title">' + esc(exp.pressure.title) + '</h2><button type="button" class="v170-help-btn' + (state.openHelps.pressure ? " open" : "") + '" data-v170-help="pressure" aria-label="Explication Indice de Pression">?</button></div>',
+      '    <div class="v170-card-head"><h2 class="v170-card-title">' + esc(exp.pressure.title) + '</h2><button type="button" class="v170-help-btn' + (state.openHelps.pressure ? " open" : "") + '" data-v170-help="pressure" aria-label="Explication Indice de volatilité et d’activité">?</button></div>',
       '    <p class="v170-card-short">' + esc(exp.pressure.short) + '</p>',
       '    <div class="v170-kpi-val">' + (m && m.pressure && m.pressure.score !== null ? m.pressure.score + '<span style="font-size:15px;color:var(--v17-muted);"> / 100</span>' : "—") + '</div>',
       '    <div class="v170-tag-row"><span class="v170-badge ' + "neutral" + '">' + esc(m && m.pressure ? m.pressure.label : "—") + '</span><span class="v170-badge neutral">Calcul local</span></div>',

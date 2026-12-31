@@ -52,7 +52,7 @@
     ticker: null,
     funding: null,
     latestRsi: null,
-    latestN55: null,
+    latestAtrRank4h: null,
     latestMtfEvals: null,
     latestMtfSummary: "—",
     latestRiskSummary: { riskEur: null, rr: null },
@@ -357,28 +357,24 @@
     };
   }
 
-  // Exact ÉTAT N55 4H v1.4d (ETAT_SYSTEME_4H_v1_4d.pine)
-  function calcN55State(candles4h) {
-    const N_ENTREE = 55;
-    const N_SORTIE = 27;
+  // Rang centile ATR 14 sur bougies 4H fermées (fenêtre 180, minimum 100 bougies).
+  // Même calcul que l'ancien module retiré ; sert uniquement au pilier Momentum / Volatilité
+  // de l'Indice de Pression PRISM · 4 piliers (v120.js). Aucun canal ni état affiché.
+  function calcAtrRank4h(candles4h) {
     const ATR_LEN = 14;
     const PCT_WIN = 180;
     const PCT_MIN = 100;
-    const VMAX = 0.50;
-    const STOP_K = 2.0;
     const ALPHA = 1.0 / ATR_LEN;
 
     // Use closed candles only (exclude very last still-forming candle if live)
     const bars = candles4h.length > 2 ? candles4h.slice(0, -1) : candles4h;
     if (bars.length < PCT_MIN) {
-      return { ready: false, status: "Amorçage (<100 bougies 4H)", pos: 0, sig: 0, pct: null, entree: null, stopPx: null, upc: null, dnc: null, ux: null, dx: null };
+      return { ready: false, pct: null };
     }
 
     const atrArr = new Array(bars.length).fill(null);
     let atrR = null;
-    let sig = 0, pos = 0;
-    let entree = null, stopPx = null, cible = null, distance = null;
-    let lastPct = null, lastUpc = null, lastDnc = null, lastUx = null, lastDx = null;
+    let lastPct = null;
 
     for (let i = 0; i < bars.length; i++) {
       const b = bars[i];
@@ -399,71 +395,9 @@
         pct = cnt / (m - 1);
       }
       lastPct = pct;
-
-      // Channels from [1..N] prior bars
-      let upc = null, dnc = null, ux = null, dx = null;
-      if (i >= N_ENTREE) {
-        upc = -Infinity; dnc = Infinity;
-        for (let j = i - N_ENTREE; j < i; j++) {
-          if (bars[j].high > upc) upc = bars[j].high;
-          if (bars[j].low < dnc) dnc = bars[j].low;
-        }
-      }
-      if (i >= N_SORTIE) {
-        ux = Infinity; dx = -Infinity;
-        for (let j = i - N_SORTIE; j < i; j++) {
-          if (bars[j].low < ux) ux = bars[j].low;
-          if (bars[j].high > dx) dx = bars[j].high;
-        }
-      }
-      lastUpc = upc; lastDnc = dnc; lastUx = ux; lastDx = dx;
-
-      // Execute pending target at open
-      if (cible !== null) {
-        pos = cible;
-        entree = pos === 0 ? null : b.open;
-        stopPx = pos === 0 ? null : entree - pos * distance;
-        cible = null;
-        distance = null;
-      }
-
-      // Stop check on closed bar
-      if ((pos === 1 && stopPx !== null && b.low <= stopPx) || (pos === -1 && stopPx !== null && b.high >= stopPx)) {
-        pos = 0;
-        entree = null;
-        stopPx = null;
-      }
-
-      // Channel exit & entry signal
-      if ((sig === 1 && ux !== null && b.close < ux) || (sig === -1 && dx !== null && b.close > dx)) {
-        sig = 0;
-      }
-      if (sig === 0 && pct !== null && pct <= VMAX && upc !== null && dnc !== null) {
-        if (b.close > upc) sig = 1;
-        else if (b.close < dnc) sig = -1;
-      }
-
-      if (pos !== sig) {
-        const d = STOP_K * atrR;
-        cible = sig;
-        distance = sig === 0 ? null : d;
-      }
     }
 
-    const posLabel = pos === 1 ? "Long" : pos === -1 ? "Court" : "À plat";
-    return {
-      ready: true,
-      status: posLabel,
-      pos,
-      sig,
-      pct: lastPct,
-      entree,
-      stopPx,
-      upc: lastUpc,
-      dnc: lastDnc,
-      ux: lastUx,
-      dx: lastDx
-    };
+    return { ready: true, pct: lastPct };
   }
 
   // Exact RETOURNEMENT_MTF_v3.pine + SYNTHESE_MTF_v5_6.pine on a candle series
@@ -841,6 +775,19 @@
     return [];
   }
 
+  // Libellé de source OKX selon l'instrument chargé :
+  // *-SWAP = contrat perpétuel ; BASE-QUOTE (ex. BTC-USDT) = spot ; BASE-QUOTE-AAMMJJ = contrat à terme.
+  function okxSourceLabel(instId, suffix) {
+    const id = String(instId || "").toUpperCase();
+    const parts = id.split("-");
+    let mid = "OKX";
+    if (/-SWAP$/.test(id)) mid = /-USDT-SWAP$/.test(id) ? "OKX · perpétuel USDT (SWAP)" : "OKX · perpétuel (SWAP)";
+    else if (parts.length === 2 && parts[0] && parts[1]) mid = "OKX · spot";
+    else if (parts.length === 3 && parts[0] && parts[1] && /^\d{6}$/.test(parts[2])) mid = "OKX · contrat à terme";
+    return "Source : " + mid + (suffix === undefined ? " · temps réel" : suffix);
+  }
+  window.__PRISM_OKX_SOURCE_LABEL__ = (instId) => okxSourceLabel(instId === undefined ? state.instId : instId);
+
   function setWsBadge(mode, text) {
     const badge = document.getElementById("wsBadge");
     const label = document.getElementById("wsText");
@@ -937,7 +884,7 @@
       state.wsConnected = true;
       state.wsLastMsg = Date.now();
       if (state.restFallbackTimer) { clearInterval(state.restFallbackTimer); state.restFallbackTimer = null; }
-      setWsBadge("live", "Source : OKX · temps réel");
+      setWsBadge("live", okxSourceLabel(state.instId));
       const subMsg = {
         op: "subscribe",
         args: [
@@ -1351,7 +1298,7 @@
   }
 
   // =========================================================================
-  // UI UPDATES: TICKER, N55, MTF, FUNDING, SESSIONS, RISK, CORR, MACRO, JOURNAL
+  // UI UPDATES: TICKER, MTF, FUNDING, SESSIONS, RISK, CORR, MACRO, JOURNAL
   // =========================================================================
   function updateTickerUI(tk) {
     if (state.externalFeedActive || state.coldTrainingActive) return;
@@ -1379,27 +1326,8 @@
     updatePositionLiveMetrics();
   }
 
-  function updateN55UI(candles4h) {
-    const n = calcN55State(candles4h);
-    state.latestN55 = n;
-    const badge = document.getElementById("n55PosBadge");
-    if (!badge) {
-      updateRadarUI();
-      return;
-    }
-    badge.textContent = n.status;
-    badge.className = "status-tag " + (n.pos === 1 ? "bull" : n.pos === -1 ? "bear" : "neutral");
-
-    document.getElementById("n55Pos").textContent = n.status;
-    document.getElementById("n55Break").textContent = n.sig === 1 ? "Haute (Long)" : n.sig === -1 ? "Basse (Court)" : "Aucune";
-    document.getElementById("n55RefStop").textContent =
-      (n.pos !== 0 && n.entree && n.stopPx) ? `${fmtPx(n.entree)} / ${fmtPx(n.stopPx)}` : "—";
-    document.getElementById("n55AtrRank").textContent =
-      n.pct !== null ? `${fmtNum(n.pct * 100, 1)} % (${n.pct <= 0.5 ? "≤50% OK" : ">50% filtré"})` : "n.d.";
-    document.getElementById("n55Chan55").textContent =
-      (n.upc && n.dnc) ? `${fmtPx(n.upc)} / ${fmtPx(n.dnc)}` : "—";
-    document.getElementById("n55Chan27").textContent =
-      (n.ux && n.dx) ? `${fmtPx(n.ux)} / ${fmtPx(n.dx)}` : "—";
+  function updateAtrRank4h(candles4h) {
+    state.latestAtrRank4h = calcAtrRank4h(candles4h);
     updateRadarUI();
   }
 
@@ -1668,7 +1596,6 @@
 
   function updateRadarUI() {
     const mtf = state.latestMtfEvals;
-    const n55 = state.latestN55;
     const fr = state.funding;
     const sess = getSessionInfo(Date.now());
 
@@ -1676,12 +1603,6 @@
     const c1Bull = Boolean(mtf && mtf.allBull);
     const c1Bear = Boolean(mtf && mtf.allBear);
     const mtfVal = !mtf ? "—" : c1Bull ? "3/3 Haussier" : c1Bear ? "3/3 Baissier" : "Mixte";
-
-    // 2. État N55 4H (Long/Court actif et rang ATR <= 50%)
-    const atrOk = Boolean(n55 && n55.pct !== null && n55.pct <= 0.5);
-    const c2Bull = Boolean(n55 && n55.pos === 1 && atrOk);
-    const c2Bear = Boolean(n55 && n55.pos === -1 && atrOk);
-    const n55Val = !n55 ? "—" : (n55.pos === 0 ? "Neutre" : (n55.status + (atrOk ? " · ATR OK" : " · ATR >50%")));
 
     // 3. Retournement MTF v3 (confirmé/probable ou rebond/repli dans le sens du biais)
     const code = mtf && mtf.activeEval ? mtf.activeEval.stateCode : -1;
@@ -1708,8 +1629,6 @@
 
     setRadarDot("rdBullMtf", c1Bull ? "bull-on" : "");
     setRadarDot("rdBearMtf", c1Bear ? "bear-on" : "");
-    setRadarDot("rdBullN55", c2Bull ? "bull-on" : "");
-    setRadarDot("rdBearN55", c2Bear ? "bear-on" : "");
     setRadarDot("rdBullRet", c3Bull ? "bull-on" : "");
     setRadarDot("rdBearRet", c3Bear ? "bear-on" : "");
     setRadarDot("rdBullFund", c4Ok ? "bull-on" : "");
@@ -1719,7 +1638,6 @@
 
     const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
     setTxt("rvMtf", mtfVal);
-    setTxt("rvN55", n55Val);
     setTxt("rvRet", retVal);
     setTxt("rvFund", fundVal);
     setTxt("rvSess", sessVal);
@@ -2500,7 +2418,6 @@
     const lastPx = state.ticker ? Number(state.ticker.last)
       : (state.latestTech ? state.latestTech.lastClose : null);
     const mtf = state.latestMtfEvals;
-    const n55 = state.latestN55;
     const tech = state.latestTech;
     const sr = state.latestSR || { resistances: [], supports: [] };
     const fr = state.funding;
@@ -2516,11 +2433,6 @@
       trendBullets.push(`Alignement MTF : ${mtfLabel}.`);
     } else {
       trendBullets.push("Alignement MTF : données en cours de chargement.");
-    }
-    const showN55 = Boolean(document.getElementById("n55PosBadge"));
-    if (n55 && showN55) {
-      const atrTxt = n55.pct !== null ? `rang ATR ${fmtNum(n55.pct * 100, 1)} % (${n55.pct <= 0.5 ? "≤50 % OK" : ">50 % filtré"})` : "rang ATR n.d.";
-      trendBullets.push(`État N55 4H : ${n55.status} — ${atrTxt}.`);
     }
     if (mtf && mtf.activeEval) {
       const ev = mtf.activeEval;
@@ -2623,7 +2535,6 @@
     (sr.supports || []).forEach((p, i) => addL("S" + (i + 1), p));
     if (tech) { addL("BB Haute", tech.bbUpper); addL("BB Méd.", tech.bbMid); addL("BB Basse", tech.bbLower); addL("EMA 20", tech.ema20); addL("EMA 50", tech.ema50); addL("EMA 200", tech.ema200); }
     if (mtf && mtf.activeEval) { addL("Conf. Retournement", mtf.activeEval.conf); addL("Inval. Retournement", mtf.activeEval.inv); }
-    if (n55 && showN55) { addL("N55 Canal 55 haut", n55.upc); addL("N55 Canal 55 bas", n55.dnc); }
     if (wick1W) addL("Mèche médiane 1W", wick1W.mid);
     if (wick1D) addL("Mèche médiane 1D", wick1D.mid);
     if (sweep1D) addL(sweep1D.type === "bull" ? "Sweep 1D sommet" : "Sweep 1D creux", sweep1D.breakLevel);
@@ -2689,7 +2600,7 @@
       }
     }
     if (state.latestRiskSummary.riskEur !== null && state.latestRiskSummary.riskEur > 100) {
-      vigItems.push({ text: `Calculateur de risque au-dessus du plafond 100 € (${fmtNum(state.latestRiskSummary.riskEur, 2)} €).`, cls: "vig-danger" });
+      vigItems.push({ text: `Calculateur de risque : perte nette estimée selon vos hypothèses au-dessus du plafond 100 € (${fmtNum(state.latestRiskSummary.riskEur, 2)} €, frais et glissement compris).`, cls: "vig-danger" });
     }
     if (vigItems.length === 0) {
       vigItems.push({ text: "Aucun point de vigilance particulier sur les critères actifs (RSI, Funding, Session, Annonces, Plafond 100 €).", cls: "vig-ok" });
@@ -2792,7 +2703,6 @@
     const EMO = { g: "🟢", o: "🟠", r: "🔴", n: "⚪" };
     const dotOf = (t) => {
       if (t.startsWith("Alignement MTF")) return t.includes("Aligné Haussier") ? "g" : t.includes("Aligné Baissier") ? "r" : t.includes("chargement") ? "n" : "o";
-      if (t.startsWith("État N55")) return (t.includes(">50") || t.includes("À plat") || t.includes("Neutre")) ? "o" : (t.includes("Long") || t.includes("Haussier")) ? "g" : (t.includes("Court") || t.includes("Baissier")) ? "r" : "o";
       if (t.startsWith("Retournement")) return t.includes("haussier confirmé") ? "g" : t.includes("baissier confirmé") ? "r" : /repli|rebond|probable/.test(t) ? "o" : "n";
       if (t.startsWith("Dernière divergence")) return t.includes("Bull") ? "g" : "r";
       if (t.startsWith("Divergence RSI")) return "n";
@@ -3147,11 +3057,21 @@
     const entry = Number(document.getElementById("calcEntry").value);
     const stop = Number(document.getElementById("calcStop").value);
     const tp = Number(document.getElementById("calcTp").value);
+    const slipEl = document.getElementById("calcSlip");
+    const slipPct = slipEl ? Number(slipEl.value) : 0;
 
     const badge = document.getElementById("riskAlertBadge");
-    if (!(margin > 0 && lev >= 1 && entry > 0 && stop > 0)) {
+    const clearNet = () => {
+      const n = document.getElementById("resNetRiskEur");
+      if (n) n.textContent = "—";
+      const s = document.getElementById("resSlip");
+      if (s) s.textContent = "—";
+    };
+    if (!(margin > 0 && lev >= 1 && entry > 0 && stop > 0) || !(slipPct >= 0)) {
       badge.textContent = "Saisie incomplète";
       badge.className = "status-tag neutral";
+      state.latestRiskSummary = { riskEur: null, rr: null };
+      clearNet();
       return;
     }
 
@@ -3161,6 +3081,9 @@
     // Exact PRISM formula: marge × levier × |entrée - stop| / entrée
     const riskEur = notional * stopDistPct;
     const feesEur = notional * 0.0012; // 0.06% × 2 (CHECKLIST_AVANT_TRADE_v3_6.pine)
+    const slipEur = notional * (slipPct / 100);
+    // Perte nette estimée selon vos hypothèses : brut + frais A/R 0,12 % + glissement
+    const netRiskEur = riskEur + feesEur + slipEur;
 
     let rr = null;
     if (tp > 0) {
@@ -3169,13 +3092,18 @@
       if (tpDist > 0 && slDist > 0) rr = tpDist / slDist;
     }
 
-    state.latestRiskSummary = { riskEur, rr };
+    // Le plafond 100 € se juge sur la perte nette (frais et glissement compris).
+    state.latestRiskSummary = { riskEur: netRiskEur, grossRiskEur: riskEur, rr };
 
     document.getElementById("resRiskEur").textContent = fmtNum(riskEur, 2) + " €";
     document.getElementById("resStopPct").textContent = fmtNum(stopDistPct * 100, 2) + " %";
     document.getElementById("resNotional").textContent = fmtNum(notional, 0) + " €";
     document.getElementById("resRR").textContent = rr !== null ? "1 : " + fmtNum(rr, 2) : "—";
     document.getElementById("resFees").textContent = fmtNum(feesEur, 2) + " €";
+    const slipOut = document.getElementById("resSlip");
+    if (slipOut) slipOut.textContent = fmtNum(slipEur, 2) + " € (" + fmtNum(slipPct, 2) + " %)";
+    const netOut = document.getElementById("resNetRiskEur");
+    if (netOut) netOut.textContent = fmtNum(netRiskEur, 2) + " €";
 
     const capEl = document.getElementById("resCapStatus");
     if (!stopValid) {
@@ -3183,16 +3111,19 @@
       badge.className = "status-tag danger";
       capEl.textContent = side === "LONG" ? "Stop doit être < Entrée" : "Stop doit être > Entrée";
       capEl.style.color = "var(--red)";
-    } else if (riskEur > 100) {
+    } else if (netRiskEur > 100) {
       badge.textContent = "DÉPASSE 100 €";
       badge.className = "status-tag danger";
-      capEl.textContent = "ALERTE > 100 € (" + fmtNum(riskEur - 100, 2) + " € de trop)";
+      capEl.textContent = "ALERTE > 100 € (" + fmtNum(netRiskEur - 100, 2) + " € de trop, frais et glissement compris)";
       capEl.style.color = "var(--red)";
     } else {
       badge.textContent = "Conforme ≤ 100 €";
       badge.className = "status-tag ok";
-      capEl.textContent = "OK · Marge restante " + fmtNum(100 - riskEur, 2) + " €";
+      capEl.textContent = "OK · Marge restante " + fmtNum(100 - netRiskEur, 2) + " € (frais et glissement compris)";
       capEl.style.color = "var(--green)";
+    }
+    if (stopValid && lev > 1) {
+      capEl.textContent += " · Levier " + fmtNum(lev, 0) + "× : hors cadre PRISM (levier ≤ 1×)";
     }
   }
 
@@ -3463,7 +3394,7 @@
     document.getElementById("replayToggleBtn").classList.remove("active");
     renderChartsFromCandles(state.candles, true);
     updateMTFUI(state.mtf);
-    updateN55UI(state.mtf["4H"]);
+    updateAtrRank4h(state.mtf["4H"]);
     if (typeof updateLotBUI === "function") updateLotBUI();
     connectWS();
   }
@@ -3485,7 +3416,7 @@
 
     renderChartsFromCandles(slice, false);
     if (state.tf === "4H") {
-      updateN55UI(slice);
+      updateAtrRank4h(slice);
     }
     // Also update current TF row in MTF view using replay slice
     const filt = (arr) => (window.PrismV070 && window.PrismV070.filterCandlesUpToTime)
@@ -3579,7 +3510,7 @@
       if (tk) updateTickerUI(tk);
       updateFundingUI(fr);
       if (typeof window.__prismIngestActiveAsset === "function") window.__prismIngestActiveAsset(instId, state.candles1D, fr);
-      updateN55UI(state.mtf["4H"]);
+      updateAtrRank4h(state.mtf["4H"]);
       updateMTFUI(state.mtf);
       if (typeof window.__prismUpdateV060 === "function") window.__prismUpdateV060();
       if (typeof window.__prismUpdateV080OnAssetLoad === "function") window.__prismUpdateV080OnAssetLoad();
@@ -3809,7 +3740,7 @@
     applyTheme();
 
     // Risk calculator inputs
-    ["calcSide", "calcMargin", "calcLev", "calcEntry", "calcStop", "calcTp"].forEach(id => {
+    ["calcSide", "calcMargin", "calcLev", "calcEntry", "calcStop", "calcTp", "calcSlip"].forEach(id => {
       document.getElementById(id).addEventListener("input", recalcRisk);
     });
     document.getElementById("fillLiveEntryBtn").addEventListener("click", () => {

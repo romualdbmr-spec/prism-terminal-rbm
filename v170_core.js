@@ -93,13 +93,13 @@
       label: "Intraday (15m–1H)",
       shortLabel: "Intraday",
       horizons: "15m · 1H",
-      focusNote: "Vue Intraday : Indice de Pression, ATR% 15m, Ratio de Kaufman croisé avec l'amplitude ATR%, profil horaire 24h Paris et coût A/R.",
+      focusNote: "Vue Intraday : Indice de volatilité et d’activité, ATR% 15m, Ratio de Kaufman croisé avec l'amplitude ATR%, profil horaire 24h Paris et coût A/R.",
       costLabel: "Coût aller-retour estimé : 0,06 %/côté (0,12 % A/R) + glissement (impact direct en intraday)",
       highlightTfs: ["15m", "1H"],
       hidePerpNoise: false,
       defaultAtrTf: "15m",
       guideLines: [
-        "1. Vérifiez d'abord l'Indice de Pression PRISM, l'ATR% 15m et le Ratio de Kaufman (un score bas signale un marché haché).",
+        "1. Vérifiez d'abord l'Indice de volatilité et d’activité · ATR, volume, dispersion, l'ATR% 15m et le Ratio de Kaufman (un score bas signale un marché haché).",
         "2. Gardez un œil sur le profil horaire 24h (heure de Paris : Londres 09h–17h30, New York 14h30–21h) et sur le coût aller-retour 0,12 % + glissement.",
         "3. Contrôlez dans Analyses que votre stop dépasse bien le bruit ATR 15m avant toute observation de séance.",
       ],
@@ -125,8 +125,8 @@
 
   const INDICATOR_EXPLAINERS = Object.freeze({
     pressure: {
-      title: "Indice de Pression PRISM (/100)",
-      short: "Thermomètre global mêlant amplitude ATR%, activité des volumes et dispersion des prix.",
+      title: "Indice de volatilité et d’activité · ATR, volume, dispersion (/100)",
+      short: "Thermomètre mêlant amplitude ATR% (15 min 35 %, 4 h 25 %), activité des volumes (volume relatif 25 %) et dispersion des prix (15 %). Distinct de l’« Indice de Pression PRISM · 4 piliers ».",
       not: "Pas un signal d'achat ou de vente : mesure uniquement l'intensité actuelle des mouvements.",
     },
     atr: {
@@ -222,7 +222,7 @@
       num: 1,
       title: "Lire les indicateurs PRISM en 5 secondes",
       duration: "45 sec",
-      summary: "Observez l'Indice de Pression, l'ATR%, le Ratio de Kaufman, le Range 7j/30j/90j et la Heatmap Multi-UT (Compression · Neutre · Expansion).",
+      summary: "Observez l'Indice de volatilité et d’activité, l'ATR%, le Ratio de Kaufman, le Range 7j/30j/90j et la Heatmap Multi-UT (Compression · Neutre · Expansion).",
       targetTab: "overview",
       cta: "Ouvrir Vue d'ensemble",
     },
@@ -254,8 +254,8 @@
 
   const LEXICON_ITEMS = Object.freeze([
     {
-      term: "Indice de Pression PRISM",
-      simple: "Le thermomètre global du marché (0 à 100).",
+      term: "Indice de volatilité et d’activité · ATR, volume, dispersion",
+      simple: "Le thermomètre de volatilité et d’activité du marché (0 à 100), distinct de l’Indice de Pression PRISM · 4 piliers.",
       analogy: "Comme un bulletin météo avant de sortir : il indique la force du vent, jamais quelle direction prendre.",
     },
     {

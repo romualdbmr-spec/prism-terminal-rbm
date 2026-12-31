@@ -367,11 +367,9 @@ test("R2 audit v2.0 : cache-busting ?v=2.0.0 sur tous les scripts/CSS v2.0 et re
     assert.equal(html.includes('"' + f + '?v=2.0.0"'), false, f + " encore chargé en ?v=2.0.0");
   }
   // R2 audit v2.1 : fichiers modifiés en v2.1, ?v=2.1.0 exigé (et plus aucune ancienne version)
-  for (const f of ["v130.js", "v170_core.js", "v170_ui.js", "v175_modules.js"]) {
-    assert.ok(html.includes('<script src="' + f + '?v=2.1.3"><\/script>'), f + " sans ?v=2.1.3");
-  }
-  for (const f of ["app.js", "v120.js", "v190_live_trade.js"]) {
-    assert.ok(html.includes('<script src="' + f + '?v=2.1.4"><\/script>'), f + " sans ?v=2.1.4");
+  // Audit Victor 31/12/2026 : fichiers modifiés, ?v=2.1.5 exigé (et plus aucune ancienne version)
+  for (const f of ["v130.js", "v170_core.js", "v170_ui.js", "v175_modules.js", "app.js", "v120.js", "v190_live_trade.js", "v180_modules.js"]) {
+    assert.ok(html.includes('<script src="' + f + '?v=2.1.5"><\/script>'), f + " sans ?v=2.1.5");
   }
   assert.equal(html.includes('"v170_ui.js?v=2.0.0"'), false, "v170_ui.js encore chargé en ?v=2.0.0");
   assert.match(html, /<script src="ui_v140\.js\?v=2\.1\.0"><\/script>/, "ui_v140.js sans ?v=2.1.0");

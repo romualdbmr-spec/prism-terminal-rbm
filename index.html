@@ -131,7 +131,7 @@
           <p id="mcMacroAutoNote" class="mc-light-note">Liaison automatique avec le Calendrier économique.</p>
         </button>
         <button type="button" class="mc-light-card" data-mc-light="pressure" data-state="unavailable">
-          <div class="mc-light-top"><span class="mc-dot-lg"></span><strong>2. Indice de pression PRISM</strong><span class="mc-state-pill">Donnée indisponible</span></div>
+          <div class="mc-light-top"><span class="mc-dot-lg"></span><strong>2. Indice de pression PRISM · 4 piliers</strong><span class="mc-state-pill">Donnée indisponible</span></div>
           <p id="mcPressureLiveNote" class="mc-light-note">Cliquer pour basculer Vert / Orange / Rouge.</p>
         </button>
         <button type="button" class="mc-light-card" data-mc-light="mindset" data-state="unset">
@@ -969,12 +969,12 @@
 
         <!-- TAB 1: PRISM / MTF / FUNDING -->
         <div class="tab-pane active" id="tab-prism" role="tabpanel">
-          <!-- MODULE 2 : INDICE DE PRESSION PRISM CLIQUABLE -->
+          <!-- MODULE 2 : INDICE DE PRESSION PRISM · 4 PILIERS CLIQUABLE -->
           <div class="card v120-card" id="v120PressureCard">
             <div class="card-head">
               <div class="v120-title-wrap">
-                <h2>Indice de Pression PRISM</h2>
-                <button type="button" class="prism-help-btn" data-prism-help="pressure" aria-label="Comprendre l'Indice de Pression PRISM">?</button>
+                <h2>Indice de Pression PRISM · 4 piliers</h2>
+                <button type="button" class="prism-help-btn" data-prism-help="pressure" aria-label="Comprendre l'Indice de Pression PRISM · 4 piliers">?</button>
               </div>
               <span id="v120PressureRegime" class="status-tag neutral">—</span>
             </div>
@@ -1463,7 +1463,8 @@
               </div>
               <div class="field">
                 <label for="calcLev">Levier (×)</label>
-                <input id="calcLev" type="number" min="1" max="50" step="1" value="5">
+                <input id="calcLev" type="number" min="1" max="50" step="1" value="1" aria-describedby="calcLevNote">
+                <span id="calcLevNote" class="small-muted">Par défaut 1×. Cadre PRISM : levier ≤ 1×.</span>
               </div>
               <div class="field">
                 <label for="calcEntry">Entrée <button type="button" id="fillLiveEntryBtn" class="inline-link">Live</button></label>
@@ -1477,15 +1478,22 @@
                 <label for="calcTp">Take Profit</label>
                 <input id="calcTp" type="number" step="any" placeholder="TP">
               </div>
+              <div class="field">
+                <label for="calcSlip">Glissement estimé (%)</label>
+                <input id="calcSlip" type="number" min="0" max="5" step="0.01" value="0.00">
+              </div>
             </div>
             <div class="risk-results" id="riskResults">
-              <div class="kv"><span>Risque au stop</span><strong id="resRiskEur">—</strong></div>
+              <div class="kv"><span>Risque brut au stop (hors frais)</span><strong id="resRiskEur">—</strong></div>
               <div class="kv"><span>Distance stop</span><strong id="resStopPct">—</strong></div>
               <div class="kv"><span>Taille notionnelle</span><strong id="resNotional">—</strong></div>
               <div class="kv"><span>Ratio Gain / Risque</span><strong id="resRR">—</strong></div>
               <div class="kv"><span>Frais A/R est. (0,12%)</span><strong id="resFees">—</strong></div>
-              <div class="kv"><span>Plafond 100 €</span><strong id="resCapStatus">—</strong></div>
+              <div class="kv"><span>Glissement estimé</span><strong id="resSlip">—</strong></div>
+              <div class="kv"><span>Perte nette estimée selon vos hypothèses (frais et glissement compris)</span><strong id="resNetRiskEur">—</strong></div>
+              <div class="kv"><span>Plafond 100 € (frais et glissement compris)</span><strong id="resCapStatus">—</strong></div>
             </div>
+            <p class="card-note" id="calcNetNote">Perte nette estimée selon vos hypothèses = risque brut au stop + frais aller-retour 0,12 % + glissement estimé. Le plafond de 100 € est jugé sur cette perte nette. Hors glissement si 0 %.</p>
           </div>
 
           <!-- CORRÉLATION EN DIRECT -->
@@ -1745,28 +1753,28 @@
   <script src="v090.js?v=1.5"></script>
   <script src="v100.js?v=1.5"></script>
   <script src="v201_tf.js?v=2.0.1"></script>
-  <script src="app.js?v=2.1.4"></script>
+  <script src="app.js?v=2.1.5"></script>
   <script src="v110.js?v=1.5"></script>
-  <script src="v130.js?v=2.1.3"></script>
-  <script src="v120.js?v=2.1.4"></script>
+  <script src="v130.js?v=2.1.5"></script>
+  <script src="v120.js?v=2.1.5"></script>
   <script src="ui_v140.js?v=2.1.0"></script>
   <script src="cloud_sync_v140.js?v=1.6.1"></script>
   <script src="v150_core.js?v=1.5.2"></script>
   <script src="v150_observatoire.js?v=1.6.1"></script>
   <script src="v160_core.js?v=1.6.1"></script>
   <script src="v160_ui.js?v=1.6.1"></script>
-  <script src="v170_core.js?v=2.1.3"></script>
-  <script src="v170_ui.js?v=2.1.3"></script>
-  <script src="v175_modules.js?v=2.1.3"></script>
-  <script src="v180_modules.js?v=1.9.0"></script>
+  <script src="v170_core.js?v=2.1.5"></script>
+  <script src="v170_ui.js?v=2.1.5"></script>
+  <script src="v175_modules.js?v=2.1.5"></script>
+  <script src="v180_modules.js?v=2.1.5"></script>
   <script src="v200_ws.js?v=2.0.0"></script>
   <script src="v200_worker.js?v=2.0.1"></script>
-  <script src="v190_live_trade.js?v=2.1.4"></script>
+  <script src="v190_live_trade.js?v=2.1.5"></script>
   <script src="v190_home.js?v=2.0.1"></script>
   <script src="v210_ce_engine.js?v=2.1.0"></script>
   <script src="v210_controle_express.js?v=2.1.0"></script>
   <script src="prism_pullback_contexte_v02_1.js?v=pullback-v02.1"></script>
-  <script src="prism_indicateurs_onglet_v01.js?v=ind-v01.2"></script>
+  <script src="prism_indicateurs_onglet_v01.js?v=ind-v01.3"></script>
   <link rel="stylesheet" href="prism_menu_iphone_v01.css?v=menu-v01">
   <script src="prism_menu_iphone_v01.js?v=menu-v01"></script>
   <script>
