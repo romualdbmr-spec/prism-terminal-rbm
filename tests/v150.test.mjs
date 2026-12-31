@@ -243,9 +243,9 @@ test("Conformité Victor : 4 mentions mot à mot présentes, 0 terme interdit, 0
 
   const coreText = fs.readFileSync(path.join(REPO_DIR, "v150_core.js"), "utf8");
   const expectedNotices = [
-    "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu'à la totalité du capital.",
+    "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu’à la totalité du capital.",
     "Ce contenu est informatif et éducatif. Il ne constitue pas un conseil en investissement.",
-    "PRISM Trading n'est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données.",
+    "PRISM Trading n’est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données.",
     "0 VIP • 0 lien affilié • 0 signal"
   ];
   for (const notice of expectedNotices) {

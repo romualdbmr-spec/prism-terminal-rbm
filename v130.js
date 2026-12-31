@@ -20,8 +20,9 @@
   "use strict";
 
   const VERSION = "1.4.0";
-  const OKX_NON_AFFILIATION = "PRISM Trading n'est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données.";
-  const RISK_WARNING = "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu'à la totalité du capital.";
+  const OKX_NON_AFFILIATION = "PRISM Trading n’est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données.";
+  const RISK_WARNING = "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu’à la totalité du capital.";
+  const EDUCATIONAL_NOTICE = "Ce contenu est informatif et éducatif. Il ne constitue pas un conseil en investissement.";
 
   const STORAGE = {
     checklist: "prism_v130_morning_checklist",
@@ -1577,7 +1578,7 @@
           const start = new Date(end.getTime() - 120 * 86400 * 1000);
           const sStr = start.toISOString().slice(0, 10);
           const eStr = end.toISOString().slice(0, 10);
-          const url = "https://api.frankfurter.app/" + sStr + ".." + eStr + "?from=" + assetDef.base + "&to=" + assetDef.quote;
+          const url = "https://api.frankfurter.dev/v1/" + sStr + ".." + eStr + "?from=" + assetDef.base + "&to=" + assetDef.quote;
           const resp = await fetch(url);
           if (resp.ok) {
             const json = await resp.json();
@@ -1964,6 +1965,7 @@
     VERSION,
     OKX_NON_AFFILIATION,
     RISK_WARNING,
+    EDUCATIONAL_NOTICE,
     ASSET_CLASSES,
     computeRiskSimulation,
     computePearsonCorrelation,

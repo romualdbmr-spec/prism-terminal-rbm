@@ -935,15 +935,6 @@ a.v170-btn { text-decoration: none; }
 @media (max-width: 820px) { .v175-fee-grid { grid-template-columns: 1fr; } }
 
 
-/* ==========================================================================
- * v1.7.6 — Palette claire enrichie (demandes de Romuald du 24/12/2026 :
- * « Un peu plus de couleur » + « Quand les indicateurs sont positifs (vert) »).
- * Vert émeraude #0F8A5F / fond #ECFDF5 / bordure #A7F3D0 uniquement sur les
- * mesures positives (variation 24h > 0, PnL simulé > 0, robustesse ≥ 70,
- * critère ≥ 70 % de son maximum, stop hors bruit ATR, garde-fous respectés,
- * données live OKX). Accents bleu PRISM / indigo purement décoratifs.
- * Les badges Compression (n) / Expansion (n) restent gris neutres (R5).
- * ========================================================================== */
 html[data-theme="light"] {
   --v17-bg: #EEF3FA;
   --v17-accent: #0369A1;

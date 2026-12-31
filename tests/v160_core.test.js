@@ -315,9 +315,9 @@ test("Conformité v1.6.1 : mentions obligatoires mot à mot, 0 github.io, 0 clé
   const rd = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
   const html = rd("index.html");
   for (const notice of [
-    "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu'à la totalité du capital.",
+    "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu’à la totalité du capital.",
     "Ce contenu est informatif et éducatif. Il ne constitue pas un conseil en investissement.",
-    "PRISM Trading n'est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données.",
+    "PRISM Trading n’est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données.",
     "0 VIP • 0 lien affilié • 0 signal",
   ]) {
     assert.ok(html.includes(notice), "Mention manquante : " + notice);

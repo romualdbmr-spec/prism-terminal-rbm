@@ -17,9 +17,9 @@
   var MENTION = "Mesure descriptive historique — pas une prévision, pas un signal.";
   var VOL_PREV_SEUL = "Percée 20 bougies à volume inférieur à la percée précédente (sans extension) — fréquence non affichée. Mesure descriptive historique — pas une prévision, pas un signal.";
   var MENTIONS = [
-    "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu'à la totalité du capital.",
+    "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu’à la totalité du capital.",
     "Ce contenu est informatif et éducatif. Il ne constitue pas un conseil en investissement.",
-    "PRISM Trading n'est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données.",
+    "PRISM Trading n’est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données.",
     "0 VIP • 0 lien affilié • 0 signal"
   ];
 

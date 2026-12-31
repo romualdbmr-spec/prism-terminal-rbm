@@ -261,8 +261,8 @@ const html = readFileSync(path.join(root, "index.html"), "utf8");
 const ui = readFileSync(path.join(root, "v210_controle_express.js"), "utf8");
 const eng = readFileSync(path.join(root, "v210_ce_engine.js"), "utf8");
 const mentions = [
-  "PRISM Trading n'est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données.",
-  "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu'à la totalité du capital.",
+  "PRISM Trading n’est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données.",
+  "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu’à la totalité du capital.",
   "Ce contenu est informatif et éducatif. Il ne constitue pas un conseil en investissement.",
 ];
 mentions.forEach((m, i) => check("[statique] mention obligatoire #" + (i + 1) + " dans l'onglet", ui.includes(m)));

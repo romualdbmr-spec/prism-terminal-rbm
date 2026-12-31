@@ -1,0 +1,83 @@
+/* PRISM Terminal — menu compact iPhone, graphique complet */
+.prism-iphone-menu { display: none; }
+.prism-iphone-menu[hidden] { display: none !important; }
+@media (max-width: 768px) {
+  body.v170-show-classic .prism-iphone-menu:not([hidden]) {
+    display: block;
+    position: relative;
+    z-index: 40;
+    padding: 8px 10px 0;
+    background: var(--bg-elev, #111A27);
+  }
+  .prism-iphone-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    min-width: 96px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid #22D3EE;
+    background: rgba(34, 211, 238, 0.12);
+    color: #67E8F9;
+    font: 600 15px var(--font, -apple-system, sans-serif);
+    cursor: pointer;
+  }
+  .prism-iphone-menu-panel {
+    margin-top: 8px;
+    padding: 10px;
+    border: 1px solid var(--border, #24344B);
+    border-radius: 12px;
+    background: var(--bg-card, #152030);
+  }
+  .prism-iphone-menu-panel[hidden] { display: none !important; }
+  .prism-iphone-menu-titre {
+    margin: 8px 0 6px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--text-muted, #93A4B8);
+  }
+  .prism-iphone-menu-titre:first-child { margin-top: 0; }
+  .prism-iphone-menu-grille {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .prism-iphone-menu-grille button {
+    min-height: 44px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--border, #24344B);
+    background: var(--bg-elev, #111A27);
+    color: var(--text, #E6EDF5);
+    font: 600 14px var(--font, -apple-system, sans-serif);
+    cursor: pointer;
+  }
+  .prism-iphone-menu-grille button.actif {
+    border-color: #22D3EE;
+    background: rgba(34, 211, 238, 0.18);
+    color: #E0FBFF;
+  }
+  html[data-theme="light"] .prism-iphone-menu-btn {
+    border-color: #0369A1;
+    background: #E0F2FE;
+    color: #075985;
+  }
+  html[data-theme="light"] .prism-iphone-menu-panel {
+    background: #FFFFFF;
+    border-color: #CBD5E1;
+  }
+  html[data-theme="light"] .prism-iphone-menu-titre { color: #475569; }
+  html[data-theme="light"] .prism-iphone-menu-grille button {
+    background: #F8FAFC;
+    border-color: #CBD5E1;
+    color: #0F172A;
+  }
+  html[data-theme="light"] .prism-iphone-menu-grille button.actif {
+    border-color: #0369A1;
+    background: #E0F2FE;
+    color: #0C4A6E;
+  }
+}

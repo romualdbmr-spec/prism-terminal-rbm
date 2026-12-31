@@ -9,7 +9,7 @@ const rd = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
 
 test("B1 : la carte PNG dessine les 4 mentions obligatoires mot à mot et le canvas est agrandi", () => {
   assert.equal(core.MANDATORY_NOTICES.length, 4);
-  assert.ok(core.MANDATORY_NOTICES[0].includes("jusqu'à la totalité du capital"));
+  assert.ok(core.MANDATORY_NOTICES[0].includes("jusqu’à la totalité du capital"));
   assert.ok(core.MANDATORY_NOTICES[2].includes("ni affilié, ni sponsorisé, ni approuvé par OKX"));
   assert.deepEqual([...core.MARKET_CARD_NOTICES], [...core.MANDATORY_NOTICES]);
   const m = rd("v175_modules.js");

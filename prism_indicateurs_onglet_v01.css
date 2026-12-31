@@ -1,0 +1,72 @@
+/* PRISM Terminal — Onglet « Indicateurs » (v01) — thème Obsidienne et Cyan */
+.prism-ind-tab { white-space: nowrap; }
+.prism-ind-chart-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 36px; padding: 6px 12px; margin-left: 8px;
+  border-radius: 999px; border: 1px solid #22D3EE;
+  background: rgba(34, 211, 238, 0.12); color: #67E8F9;
+  font: 600 13px var(--font, -apple-system, sans-serif); cursor: pointer;
+  white-space: nowrap;
+}
+.prism-ind-chart-btn:hover, .prism-ind-chart-btn:focus-visible { background: rgba(34, 211, 238, 0.22); outline: none; }
+.prism-ind-pane { color: var(--text, #E6EDF5); }
+.prism-ind-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.prism-ind-head h2 { margin: 0; font-size: 17px; color: #67E8F9; }
+.prism-ind-sub { font-size: 12px; color: var(--text-muted, #93A4B8); }
+.prism-ind-note { margin: 6px 0 10px; font-size: 12px; color: var(--text-muted, #93A4B8); }
+.prism-ind-fam { margin: 0 0 12px; border: 1px solid var(--border, #24344B); border-radius: 10px; background: var(--bg-elev, #111A27); overflow: hidden; flex: none; }
+.prism-ind-fam h3 {
+  margin: 0; padding: 8px 12px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase;
+  color: #A5F3FC; background: rgba(34, 211, 238, 0.07); border-bottom: 1px solid var(--border, #24344B);
+  display: flex; justify-content: space-between;
+}
+.prism-ind-fam-n { color: var(--text-muted, #93A4B8); font-weight: 500; }
+.prism-ind-fam ul { list-style: none; margin: 0; padding: 0; }
+.prism-ind-row { display: grid; grid-template-columns: 1fr 36px; align-items: center; border-bottom: 1px solid rgba(36, 52, 75, .6); }
+.prism-ind-row:last-child { border-bottom: none; }
+.prism-ind-label { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 8px 6px 12px; cursor: pointer; }
+.prism-ind-check { width: 20px; height: 20px; accent-color: #22D3EE; flex: none; cursor: pointer; }
+.prism-ind-nom { display: flex; flex-direction: column; font-size: 14px; line-height: 1.25; }
+.prism-ind-nom small { font-size: 11px; color: var(--text-muted, #93A4B8); }
+.prism-ind-row.actif .prism-ind-nom { color: #E0FBFF; }
+.prism-ind-help {
+  width: 30px; height: 30px; border-radius: 50%; border: 1px solid #22D3EE;
+  background: transparent; color: #67E8F9; font-weight: 700; font-size: 14px; cursor: pointer;
+  justify-self: center;
+}
+.prism-ind-help.open, .prism-ind-help:hover { background: rgba(34, 211, 238, 0.2); }
+.prism-ind-aide {
+  grid-column: 1 / -1; margin: 0 10px 10px; padding: 10px 12px;
+  border-left: 3px solid #22D3EE; border-radius: 6px; background: var(--bg-card, #152030);
+  font-size: 13px; line-height: 1.45;
+}
+.prism-ind-aide p { margin: 0 0 6px; }
+.prism-ind-aide p:last-child { margin: 0; }
+.prism-ind-aide strong { display: block; color: #67E8F9; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+.prism-ind-masque { display: none !important; }
+.prism-ind-flash { outline: 2px solid #22D3EE; outline-offset: 2px; transition: outline-color .3s; }
+@media (max-width: 600px) {
+  .prism-ind-chart-btn { min-height: 40px; padding: 6px 10px; font-size: 13px; }
+  .prism-ind-nom { font-size: 14px; }
+}
+
+/* Thème clair : couleurs sombres pour garder un contraste lisible */
+html[data-theme="light"] .prism-ind-pane { color: #0F172A; }
+html[data-theme="light"] .prism-ind-head h2 { color: #075985; }
+html[data-theme="light"] .prism-ind-sub,
+html[data-theme="light"] .prism-ind-note,
+html[data-theme="light"] .prism-ind-fam-n,
+html[data-theme="light"] .prism-ind-nom small { color: #475569; }
+html[data-theme="light"] .prism-ind-fam { background: #FFFFFF; border-color: #CBD5E1; }
+html[data-theme="light"] .prism-ind-fam h3 { color: #075985; background: #E0F2FE; border-bottom-color: #CBD5E1; }
+html[data-theme="light"] .prism-ind-row { border-bottom-color: #E2E8F0; }
+html[data-theme="light"] .prism-ind-nom { color: #0F172A; }
+html[data-theme="light"] .prism-ind-row.actif .prism-ind-nom { color: #0C4A6E; }
+html[data-theme="light"] .prism-ind-help { border-color: #0369A1; color: #075985; }
+html[data-theme="light"] .prism-ind-help.open,
+html[data-theme="light"] .prism-ind-help:hover { background: #E0F2FE; }
+html[data-theme="light"] .prism-ind-aide { background: #F8FAFC; border-left-color: #0369A1; color: #0F172A; }
+html[data-theme="light"] .prism-ind-aide strong { color: #075985; }
+html[data-theme="light"] .prism-ind-chart-btn { border-color: #0369A1; background: #E0F2FE; color: #075985; }
+html[data-theme="light"] .prism-ind-chart-btn:hover,
+html[data-theme="light"] .prism-ind-chart-btn:focus-visible { background: #BAE6FD; }

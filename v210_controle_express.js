@@ -13,8 +13,8 @@
   var LS_FORM = "prism_v21_ce_form";
   var ASSETS = E.ASSETS;
   var MENTIONS = [
-    "PRISM Trading n'est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données.",
-    "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu'à la totalité du capital.",
+    "PRISM Trading n’est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données.",
+    "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu’à la totalité du capital.",
     "Ce contenu est informatif et éducatif. Il ne constitue pas un conseil en investissement."
   ];
 

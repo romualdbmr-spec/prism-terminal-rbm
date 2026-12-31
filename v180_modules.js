@@ -57,9 +57,9 @@
   ]);
 
   const MANDATORY_NOTICES = Object.freeze([
-    "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu'à la totalité du capital.",
+    "Le trading de crypto-actifs comporte un risque de perte pouvant aller jusqu’à la totalité du capital.",
     "Ce contenu est informatif et éducatif. Il ne constitue pas un conseil en investissement.",
-    "PRISM Trading n'est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données.",
+    "PRISM Trading n’est ni affilié, ni sponsorisé, ni approuvé par OKX. OKX est cité uniquement comme source des données.",
     "0 VIP • 0 lien affilié • 0 signal",
   ]);
 
