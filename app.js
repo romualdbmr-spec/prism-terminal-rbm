@@ -786,6 +786,7 @@
     else if (parts.length === 3 && parts[0] && parts[1] && /^\d{6}$/.test(parts[2])) mid = "OKX · contrat à terme";
     return "Source : " + mid + (suffix === undefined ? " · temps réel" : suffix);
   }
+  window.__PRISM_RECALC_RISK__ = recalcRisk;
   window.__PRISM_OKX_SOURCE_LABEL__ = (instId) => okxSourceLabel(instId === undefined ? state.instId : instId);
 
   function setWsBadge(mode, text) {
@@ -3050,17 +3051,60 @@
     updateScore();
   }
 
+  // Affichage du levier : valeur exacte (1,5× reste « 1,5× »), sans arrondi à l'unité.
+  function fmtLevExact(v) {
+    if (!Number.isFinite(v)) return "—";
+    return v.toLocaleString("fr-FR", { maximumFractionDigits: 4 });
+  }
+
+  // Arrondi au centime supérieur, sans effet des erreurs binaires (100,20 reste 100,20).
+  function ceilCentime(v) {
+    const c = v * 100;
+    const n = Math.round(c);
+    if (Math.abs(c - n) < 1e-6) return n / 100;
+    return Math.ceil(c) / 100;
+  }
+
+  // Bornes de saisie : levier de 1× à 50×, glissement de 0 à 5 %.
+  function clampCalcInput(el, min, max) {
+    if (!el || el.value === "" || el.value === null) return;
+    const n = Number(el.value);
+    if (!Number.isFinite(n)) return;
+    const c = Math.min(max, Math.max(min, n));
+    if (c !== n) el.value = String(c);
+  }
+
   function recalcRisk() {
     const side = document.getElementById("calcSide").value;
     const margin = Number(document.getElementById("calcMargin").value);
-    const lev = Number(document.getElementById("calcLev").value);
+    const levEl = document.getElementById("calcLev");
+    const slipEl = document.getElementById("calcSlip");
+    clampCalcInput(levEl, 1, 50);
+    clampCalcInput(slipEl, 0, 5);
+    const lev = Number(levEl.value);
     const entry = Number(document.getElementById("calcEntry").value);
     const stop = Number(document.getElementById("calcStop").value);
     const tp = Number(document.getElementById("calcTp").value);
-    const slipEl = document.getElementById("calcSlip");
     const slipPct = slipEl ? Number(slipEl.value) : 0;
 
     const badge = document.getElementById("riskAlertBadge");
+    const levAlert = document.getElementById("riskLevAlert");
+    const horsCadre = lev > 1;
+    badge.style.whiteSpace = horsCadre ? "normal" : "";
+    // Alerte orange « Hors cadre PRISM (levier > 1×) », visible dans tous les cas dès que le levier dépasse 1×.
+    const levMsg = "Hors cadre PRISM (levier > 1×) · Levier " + fmtLevExact(lev) + "×"
+      + (lev >= 2 ? " · Le levier amplifie les pertes ; une liquidation peut survenir avant le stop." : "");
+    const setLevAlert = (badgeCarriesIt) => {
+      if (!levAlert) return;
+      if (horsCadre && !badgeCarriesIt) {
+        levAlert.hidden = false;
+        levAlert.textContent = levMsg;
+        levAlert.className = "status-tag warn";
+      } else {
+        levAlert.hidden = true;
+        levAlert.textContent = "";
+      }
+    };
     const clearNet = () => {
       const n = document.getElementById("resNetRiskEur");
       if (n) n.textContent = "—";
@@ -3070,6 +3114,7 @@
     if (!(margin > 0 && lev >= 1 && entry > 0 && stop > 0) || !(slipPct >= 0)) {
       badge.textContent = "Saisie incomplète";
       badge.className = "status-tag neutral";
+      setLevAlert(false);
       state.latestRiskSummary = { riskEur: null, rr: null };
       clearNet();
       return;
@@ -3081,8 +3126,8 @@
     // Exact PRISM formula: marge × levier × |entrée - stop| / entrée
     const riskEur = notional * stopDistPct;
     const feesEur = notional * 0.0012; // 0.06% × 2 (CHECKLIST_AVANT_TRADE_v3_6.pine)
-    const slipEur = notional * (slipPct / 100);
-    // Perte nette estimée selon vos hypothèses : brut + frais A/R 0,12 % + glissement
+    const slipEur = notional * (slipPct / 100); // glissement aller-retour, saisi en %
+    // Perte nette estimée selon vos hypothèses : brut + frais A/R 0,12 % + glissement aller-retour
     const netRiskEur = riskEur + feesEur + slipEur;
 
     let rr = null;
@@ -3101,11 +3146,12 @@
     document.getElementById("resRR").textContent = rr !== null ? "1 : " + fmtNum(rr, 2) : "—";
     document.getElementById("resFees").textContent = fmtNum(feesEur, 2) + " €";
     const slipOut = document.getElementById("resSlip");
-    if (slipOut) slipOut.textContent = fmtNum(slipEur, 2) + " € (" + fmtNum(slipPct, 2) + " %)";
+    if (slipOut) slipOut.textContent = fmtNum(slipEur, 2) + " € (" + fmtNum(slipPct, 2) + " % aller-retour)";
     const netOut = document.getElementById("resNetRiskEur");
     if (netOut) netOut.textContent = fmtNum(netRiskEur, 2) + " €";
 
     const capEl = document.getElementById("resCapStatus");
+    let green = false;
     if (!stopValid) {
       badge.textContent = "Stop incohérent";
       badge.className = "status-tag danger";
@@ -3114,16 +3160,37 @@
     } else if (netRiskEur > 100) {
       badge.textContent = "DÉPASSE 100 €";
       badge.className = "status-tag danger";
-      capEl.textContent = "ALERTE > 100 € (" + fmtNum(netRiskEur - 100, 2) + " € de trop, frais et glissement compris)";
+      // Dépassement arrondi au centime supérieur : jamais « 0,00 € de trop », jamais « 100,00 € » si dépassement.
+      const overEur = Math.max(ceilCentime(netRiskEur - 100), 0.01);
+      let shownNet = ceilCentime(netRiskEur);
+      if (!(shownNet > 100)) shownNet = 100.01;
+      if (netOut) netOut.textContent = fmtNum(shownNet, 2) + " €";
+      capEl.textContent = "ALERTE > 100 € (" + fmtNum(overEur, 2) + " € de trop, frais et glissement compris)";
       capEl.style.color = "var(--red)";
     } else {
       badge.textContent = "Conforme ≤ 100 €";
       badge.className = "status-tag ok";
       capEl.textContent = "OK · Marge restante " + fmtNum(100 - netRiskEur, 2) + " € (frais et glissement compris)";
       capEl.style.color = "var(--green)";
+      green = true;
     }
-    if (stopValid && lev > 1) {
-      capEl.textContent += " · Levier " + fmtNum(lev, 0) + "× : hors cadre PRISM (levier ≤ 1×)";
+    if (horsCadre) {
+      if (green) {
+        // Le badge vert « Conforme » est remplacé par l'alerte orange.
+        badge.textContent = "Hors cadre PRISM (levier > 1×)";
+        badge.className = "status-tag warn";
+        setLevAlert(true);
+      } else {
+        setLevAlert(false);
+      }
+      if (green) {
+        // Pas de « OK » quand le levier sort du cadre PRISM.
+        capEl.textContent = capEl.textContent.replace(/^OK · /, "Plafond 100 € respecté · ");
+        capEl.style.color = "var(--amber)";
+      }
+      capEl.textContent += " · " + levMsg;
+    } else {
+      setLevAlert(false);
     }
   }
 

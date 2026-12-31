@@ -121,11 +121,11 @@ test("N55 : code inactif retiré, radar toujours sur 4", () => {
 });
 
 // --- 8. Cache ---
-test("Service worker : cache prism-terminal-shell-v2.1.5 et scripts modifiés en ?v=2.1.5", () => {
-  assert.match(rd("sw.js"), /const CACHE_NAME = "prism-terminal-shell-v2\.1\.5";/);
+test("Service worker : cache prism-terminal-shell-v2.1.6 et scripts modifiés en ?v=2.1.6", () => {
+  assert.match(rd("sw.js"), /const CACHE_NAME = "prism-terminal-shell-v2\.1\.6";/);
   const html = rd("index.html");
   for (const f of ["app.js", "v120.js", "v130.js", "v170_core.js", "v170_ui.js", "v175_modules.js", "v180_modules.js", "v190_live_trade.js"]) {
-    assert.ok(html.includes('<script src="' + f + '?v=2.1.5"></script>'), f);
+    assert.ok(html.includes('<script src="' + f + '?v=2.1.6"></script>'), f);
   }
   assert.ok(html.includes('prism_indicateurs_onglet_v01.js?v=ind-v01.3"'));
 });

@@ -1447,8 +1447,9 @@
           <div class="card">
             <div class="card-head">
               <h2>Calculateur de risque (Plafond 100 €)</h2>
-              <span id="riskAlertBadge" class="status-tag neutral">—</span>
+              <span id="riskAlertBadge" class="status-tag neutral" style="text-align:right">—</span>
             </div>
+            <p id="riskLevAlert" class="status-tag warn" role="status" hidden style="white-space:normal;margin:0 0 8px;text-align:left"></p>
             <div class="form-grid">
               <div class="field">
                 <label for="calcSide">Sens</label>
@@ -1479,8 +1480,9 @@
                 <input id="calcTp" type="number" step="any" placeholder="TP">
               </div>
               <div class="field">
-                <label for="calcSlip">Glissement estimé (%)</label>
-                <input id="calcSlip" type="number" min="0" max="5" step="0.01" value="0.00">
+                <label for="calcSlip">Glissement estimé aller-retour (%)</label>
+                <input id="calcSlip" type="number" min="0" max="5" step="0.01" value="0.00" aria-describedby="calcSlipNote">
+                <span id="calcSlipNote" class="small-muted">Compté aller-retour (entrée et sortie), comme les frais aller-retour de 0,12 %. De 0 à 5 %.</span>
               </div>
             </div>
             <div class="risk-results" id="riskResults">
@@ -1489,11 +1491,11 @@
               <div class="kv"><span>Taille notionnelle</span><strong id="resNotional">—</strong></div>
               <div class="kv"><span>Ratio Gain / Risque</span><strong id="resRR">—</strong></div>
               <div class="kv"><span>Frais A/R est. (0,12%)</span><strong id="resFees">—</strong></div>
-              <div class="kv"><span>Glissement estimé</span><strong id="resSlip">—</strong></div>
+              <div class="kv"><span>Glissement estimé aller-retour</span><strong id="resSlip">—</strong></div>
               <div class="kv"><span>Perte nette estimée selon vos hypothèses (frais et glissement compris)</span><strong id="resNetRiskEur">—</strong></div>
               <div class="kv"><span>Plafond 100 € (frais et glissement compris)</span><strong id="resCapStatus">—</strong></div>
             </div>
-            <p class="card-note" id="calcNetNote">Perte nette estimée selon vos hypothèses = risque brut au stop + frais aller-retour 0,12 % + glissement estimé. Le plafond de 100 € est jugé sur cette perte nette. Hors glissement si 0 %.</p>
+            <p class="card-note" id="calcNetNote">Perte nette estimée selon vos hypothèses = risque brut au stop + frais aller-retour 0,12 % + glissement estimé aller-retour. Le plafond de 100 € est jugé sur cette perte nette. Hors glissement si 0 %. Au-delà de 1×, le badge indique « Hors cadre PRISM (levier &gt; 1×) ».</p>
           </div>
 
           <!-- CORRÉLATION EN DIRECT -->
@@ -1753,23 +1755,23 @@
   <script src="v090.js?v=1.5"></script>
   <script src="v100.js?v=1.5"></script>
   <script src="v201_tf.js?v=2.0.1"></script>
-  <script src="app.js?v=2.1.5"></script>
+  <script src="app.js?v=2.1.6"></script>
   <script src="v110.js?v=1.5"></script>
-  <script src="v130.js?v=2.1.5"></script>
-  <script src="v120.js?v=2.1.5"></script>
+  <script src="v130.js?v=2.1.6"></script>
+  <script src="v120.js?v=2.1.6"></script>
   <script src="ui_v140.js?v=2.1.0"></script>
   <script src="cloud_sync_v140.js?v=1.6.1"></script>
   <script src="v150_core.js?v=1.5.2"></script>
   <script src="v150_observatoire.js?v=1.6.1"></script>
   <script src="v160_core.js?v=1.6.1"></script>
   <script src="v160_ui.js?v=1.6.1"></script>
-  <script src="v170_core.js?v=2.1.5"></script>
-  <script src="v170_ui.js?v=2.1.5"></script>
-  <script src="v175_modules.js?v=2.1.5"></script>
-  <script src="v180_modules.js?v=2.1.5"></script>
+  <script src="v170_core.js?v=2.1.6"></script>
+  <script src="v170_ui.js?v=2.1.6"></script>
+  <script src="v175_modules.js?v=2.1.6"></script>
+  <script src="v180_modules.js?v=2.1.6"></script>
   <script src="v200_ws.js?v=2.0.0"></script>
   <script src="v200_worker.js?v=2.0.1"></script>
-  <script src="v190_live_trade.js?v=2.1.5"></script>
+  <script src="v190_live_trade.js?v=2.1.6"></script>
   <script src="v190_home.js?v=2.0.1"></script>
   <script src="v210_ce_engine.js?v=2.1.0"></script>
   <script src="v210_controle_express.js?v=2.1.0"></script>
