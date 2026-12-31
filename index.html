@@ -5,7 +5,7 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>PRISM Terminal · v2.1 (OKX)</title>
-  <meta name="description" content="Terminal graphique crypto temps réel OKX — Indicateurs PRISM, ÉTAT N55, MTF, Funding, Garde-fou et Replay.">
+  <meta name="description" content="Terminal graphique crypto temps réel OKX — Indicateurs PRISM, MTF, Funding, Garde-fou et Replay.">
   <meta name="theme-color" content="#0B111A">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="PRISM">
@@ -967,7 +967,7 @@
           </div>
         </div>
 
-        <!-- TAB 1: PRISM / N55 / MTF / FUNDING -->
+        <!-- TAB 1: PRISM / MTF / FUNDING -->
         <div class="tab-pane active" id="tab-prism" role="tabpanel">
           <!-- MODULE 2 : INDICE DE PRESSION PRISM CLIQUABLE -->
           <div class="card v120-card" id="v120PressureCard">
@@ -1052,7 +1052,7 @@
             <div class="v120-kpi-grid">
               <div class="v120-kpi"><span>Perte brute au stop</span><strong id="rsOutGrossUsdc" class="v120-kpi-val">—</strong></div>
               <div class="v120-kpi"><span>Frais A/R estimés</span><strong id="rsOutFeesUsdc" class="v120-kpi-val">—</strong></div>
-              <div class="v120-kpi"><span>Perte nette réelle au stop</span><strong id="rsOutRiskUsdc" class="v120-kpi-val">—</strong></div>
+              <div class="v120-kpi"><span>Perte nette estimée selon vos hypothèses</span><strong id="rsOutRiskUsdc" class="v120-kpi-val">—</strong></div>
               <div class="v120-kpi"><span>Taille ajustée (risque max)</span><strong id="rsOutAdjSize" class="v120-kpi-val">—</strong></div>
               <div class="v120-kpi"><span>Levier effectif</span><strong id="rsOutEffLev" class="v120-kpi-val">—</strong></div>
               <div class="v120-kpi"><span>Écart entrée ↔ stop</span><strong id="rsOutStopPct" class="v120-kpi-val">—</strong></div>
@@ -1130,11 +1130,6 @@
                 <span class="radar-name">Alignement MTF (15m/1H/4H)</span>
                 <strong class="radar-val" id="rvMtf">—</strong>
               </div>
-              <div class="radar-row" data-crit="n55">
-                <span class="radar-dots"><span class="rdot" id="rdBullN55" title="Haussier"></span><span class="rdot" id="rdBearN55" title="Baissier"></span></span>
-                <span class="radar-name">État N55 4H (ATR ≤50%)</span>
-                <strong class="radar-val" id="rvN55">—</strong>
-              </div>
               <div class="radar-row" data-crit="ret">
                 <span class="radar-dots"><span class="rdot" id="rdBullRet" title="Haussier"></span><span class="rdot" id="rdBearRet" title="Baissier"></span></span>
                 <span class="radar-name">Retournement MTF v3</span>
@@ -1152,22 +1147,6 @@
               </div>
             </div>
             <p class="card-note">Lecture objective uniquement · aucun conseil d'achat ou de vente. Puces : gauche = Haussier, droite = Baissier.</p>
-          </div>
-          <!-- ÉTAT N55 4H -->
-          <div class="card">
-            <div class="card-head">
-              <div class="v120-title-wrap"><h2>ÉTAT N55 · 4H (v1.4d)</h2><button type="button" class="prism-help-btn" data-prism-help="n55" aria-label="Comprendre ÉTAT N55">?</button></div>
-              <span id="n55PosBadge" class="status-tag neutral">—</span>
-            </div>
-            <div class="kv-grid">
-              <div class="kv"><span>Position simulée</span><strong id="n55Pos">—</strong></div>
-              <div class="kv"><span>Cassure clôture</span><strong id="n55Break">—</strong></div>
-              <div class="kv"><span>Référence / Stop</span><strong id="n55RefStop">—</strong></div>
-              <div class="kv"><span>Rang ATR strict</span><strong id="n55AtrRank">—</strong></div>
-              <div class="kv"><span>Canal 55 (H / B)</span><strong id="n55Chan55">—</strong></div>
-              <div class="kv"><span>Sortie 27 (L / C)</span><strong id="n55Chan27">—</strong></div>
-            </div>
-            <p class="card-note">Affichage seul · pas un signal · pas un ordre. Simulation N55 4H (N=55/27, ATR 14, centile ≤50%, stop 2×ATR). Le journal de démo fait foi.</p>
           </div>
 
           <!-- SYNTHÈSE MTF & RETOURNEMENT MTF v3 (5 UT) -->
@@ -1766,19 +1745,19 @@
   <script src="v090.js?v=1.5"></script>
   <script src="v100.js?v=1.5"></script>
   <script src="v201_tf.js?v=2.0.1"></script>
-  <script src="app.js?v=2.0.1"></script>
+  <script src="app.js?v=2.1.3"></script>
   <script src="v110.js?v=1.5"></script>
-  <script src="v130.js?v=1.5"></script>
-  <script src="v120.js?v=2.0.0"></script>
+  <script src="v130.js?v=2.1.3"></script>
+  <script src="v120.js?v=2.1.3"></script>
   <script src="ui_v140.js?v=2.1.0"></script>
   <script src="cloud_sync_v140.js?v=1.6.1"></script>
   <script src="v150_core.js?v=1.5.2"></script>
   <script src="v150_observatoire.js?v=1.6.1"></script>
   <script src="v160_core.js?v=1.6.1"></script>
   <script src="v160_ui.js?v=1.6.1"></script>
-  <script src="v170_core.js?v=1.7.0"></script>
-  <script src="v170_ui.js?v=2.1.0"></script>
-  <script src="v175_modules.js?v=1.7.6"></script>
+  <script src="v170_core.js?v=2.1.3"></script>
+  <script src="v170_ui.js?v=2.1.3"></script>
+  <script src="v175_modules.js?v=2.1.3"></script>
   <script src="v180_modules.js?v=1.9.0"></script>
   <script src="v200_ws.js?v=2.0.0"></script>
   <script src="v200_worker.js?v=2.0.1"></script>

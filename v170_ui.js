@@ -45,7 +45,7 @@
       label: "Bot & Garde-Fous",
       short: "Bot (LS)",
       icon: "🔒",
-      subtitle: "Transparence totale sur le cadre PRISM / N55 — lecture seule, statut arrêté, zéro exécution d'ordre.",
+      subtitle: "Transparence totale sur le cadre PRISM — lecture seule, statut arrêté, zéro exécution d'ordre.",
     },
     {
       id: "guide",
@@ -449,17 +449,37 @@
     return "Hors ligne · Données publiques OKX indisponibles";
   }
 
-  function renderHeader() {
-    const el = document.getElementById("v170Header");
-    if (!el) return;
+  function headerSource() {
     const fluxOff = isFluxOffline();
     const srcCls = (state.isFallback || fluxOff) ? "is-degraded" : "is-live";
     const srcTxt = fluxOff
       ? offlineSourceText()
       : state.loadingMarket
       ? "Actualisation OKX…"
-      : (state.isFallback ? "État dégradé (repli local) · " + state.lastFetchParis : "Données live OKX · " + state.lastFetchParis);
+      : (state.isFallback ? "État dégradé · Données d’exemple · pédagogique · pas de cotation en direct · " + state.lastFetchParis : "Source : OKX · temps réel · " + state.lastFetchParis);
 
+    let active = window.__PRISM_ACTIVE_SOURCE__ || null;
+    if (!active) {
+      const bridge = window.__PRISM_V120_BRIDGE__;
+      const appState = bridge && typeof bridge.getState === "function" ? bridge.getState() : null;
+      if (appState && appState.replay && appState.replay.active) {
+        active = { kind: "replay", label: "Source : OKX · données historiques · Replay" };
+      }
+    }
+    let headerCls = srcCls;
+    let headerTxt = srcTxt;
+    if (active && active.label) {
+      headerTxt = active.label;
+      headerCls = active.kind === "demo" ? "is-degraded" : "is-historical";
+      if (typeof navigator !== "undefined" && navigator.onLine === false) headerTxt += " · Hors ligne";
+    }
+    return { cls: headerCls, txt: headerTxt, cryptoTxt: srcTxt };
+  }
+
+  function renderHeader() {
+    const el = document.getElementById("v170Header");
+    if (!el) return;
+    const source = headerSource();
     el.innerHTML = [
       '<div class="v170-brand">',
       '  <img src="logo-prism.svg" alt="PRISM">',
@@ -469,7 +489,7 @@
       '  </div>',
       '</div>',
       '<div class="v170-header-actions">',
-      '  <span class="v170-source-pill ' + srcCls + '">' + esc(srcTxt) + '</span>',
+      '  <span class="v170-source-pill ' + source.cls + '" data-crypto-source="' + esc(source.cryptoTxt) + '" style="max-width:100%;white-space:normal;overflow-wrap:anywhere;">' + esc(source.txt) + '</span>',
       '  <div class="v170-style-seg" role="group" aria-label="Style et horizon d\'observation">',
       '    <span class="v170-style-seg-lbl">Style / Horizon</span>',
       '    <button type="button" class="v170-style-btn' + (state.tradingStyle === "dca" ? " active" : "") + '" data-v170-style="dca">DCA</button>',
@@ -611,8 +631,8 @@
     const dataBadge = isFluxOffline()
       ? '<span class="v170-badge warn">Hors ligne</span>'
       : state.isFallback
-      ? '<span class="v170-badge warn">Repli local (hors-ligne)</span>'
-      : '<span class="v170-badge ok">Données live OKX</span>';
+      ? '<span class="v170-badge warn">Données d’exemple · pédagogique · pas de cotation en direct</span>'
+      : '<span class="v170-badge ok">Source : OKX · temps réel</span>';
 
     const rangeRows = (m && Array.isArray(m.rangePositions) ? m.rangePositions : []).map((r) => {
       const pct = r.pct !== null ? r.pct : 0;
@@ -1386,6 +1406,14 @@
     mountShell();
     refreshMarketData();
     // O2 v2.0 : synchroniser la pastille d'en-tête avec la coupure réseau / le statut du flux WS.
+    window.addEventListener("prism:active-source", () => {
+      const pill = document.querySelector("#v170Header .v170-source-pill");
+      if (!pill) return;
+      const source = headerSource();
+      pill.className = "v170-source-pill " + source.cls;
+      pill.textContent = source.txt;
+      pill.setAttribute("data-crypto-source", source.cryptoTxt);
+    });
     const syncFlux = (offline) => { state.fluxOffline = offline === true; renderHeader(); renderOverviewPane(); };
     window.addEventListener("offline", () => syncFlux(true));
     window.addEventListener("online", () => { syncFlux(false); refreshMarketData(); });

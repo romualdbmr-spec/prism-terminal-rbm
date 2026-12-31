@@ -194,7 +194,7 @@ test("câblage : WS 10m -> canal candle5m, désabonnement conservé, SW v2.0.1, 
   const h = rd("v190_home.js");
   assert.match(h, /const subTf = agg10 \? "5m" : targetTf/);
   assert.match(h, /unsubWsCandle\(\)/);
-  assert.equal(sw.CACHE_NAME, "prism-terminal-shell-v2.1.2");
+  assert.equal(sw.CACHE_NAME, "prism-terminal-shell-v2.1.3");
   assert.notEqual(sw.CACHE_NAME, "prism-terminal-shell-v2.0.1");
   assert.ok(sw.SHELL_ASSETS.includes("./v201_tf.js"));
   assert.match(rd("index.html"), /v201_tf\.js\?v=2\.0\.1/);

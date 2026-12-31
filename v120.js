@@ -91,7 +91,7 @@
     },
     radar: {
       title: "Radar conditions PRISM",
-      measures: "Compte objectivement combien de filtres de contexte (MTF, N55 ATR, Retournement, Funding, Session) sont alignés dans un sens ou dans l'autre.",
+      measures: "Compte objectivement combien de filtres de contexte (MTF, volatilité ATR, Retournement, Funding, Session) sont alignés dans un sens ou dans l'autre.",
       invalidates: "Un score élevé ne garantit aucun mouvement futur : un événement macro ou une perte de liquidité peut retourner l'ensemble des critères en quelques bougies."
     },
     n55: {
@@ -599,14 +599,14 @@
     }
 
     let p2Score = 55;
-    let p2Detail = "Mesure la compression de volatilité (rang ATR N55) et la tension du RSI 14.";
+    let p2Detail = "Mesure la compression de volatilité (rang ATR 4H) et la tension du RSI 14.";
     const rsi = st && st.latestRsi != null ? Number(st.latestRsi) : null;
     const atrPct = st && st.latestN55 && st.latestN55.pct != null ? Number(st.latestN55.pct) * 100 : null;
     if (atrPct !== null || rsi !== null) {
       const compTerm = atrPct !== null ? clamp(100 - atrPct, 10, 95) : 55;
       const rsiTerm = rsi !== null ? clamp(Math.abs(rsi - 50) * 2.2 + 25, 20, 90) : 50;
       p2Score = Math.round(compTerm * 0.65 + rsiTerm * 0.35);
-      p2Detail = "Rang ATR N55 : " + (atrPct !== null ? fmtFr(atrPct, 1) + " %" : "n.d.") + " · RSI 14 : " + (rsi !== null ? fmtFr(rsi, 1) : "n.d.") + ". Une volatilité comprimée accumule de l'énergie avant expansion.";
+      p2Detail = "Rang ATR 4H : " + (atrPct !== null ? fmtFr(atrPct, 1) + " %" : "n.d.") + " · RSI 14 : " + (rsi !== null ? fmtFr(rsi, 1) : "n.d.") + ". Une volatilité comprimée accumule de l'énergie avant expansion.";
     }
     const p2Series = [];
     if (c1d.length >= 8) {
@@ -672,7 +672,7 @@
         name: "Momentum / Volatilité",
         score: p2Score,
         color: "#FFB454",
-        source: "OKX public (N55 ATR 4H + RSI 14 live)",
+        source: "OKX public (ATR 4H + RSI 14 live)",
         explain: p2Detail,
         series7d: p2Series,
         unitLabel: "indice (7 j)"

@@ -844,8 +844,9 @@
   function setWsBadge(mode, text) {
     const badge = document.getElementById("wsBadge");
     const label = document.getElementById("wsText");
-    badge.className = "badge ws-badge" + (mode ? " " + mode : "");
-    label.textContent = text;
+    if (badge) badge.className = "badge ws-badge" + (mode ? " " + mode : "");
+    if (label) label.textContent = text;
+    try { window.dispatchEvent(new Event("prism:active-source")); } catch (_) {}
   }
 
   function disconnectWS() {
@@ -936,7 +937,7 @@
       state.wsConnected = true;
       state.wsLastMsg = Date.now();
       if (state.restFallbackTimer) { clearInterval(state.restFallbackTimer); state.restFallbackTimer = null; }
-      setWsBadge("live", "En direct · OKX");
+      setWsBadge("live", "Source : OKX · temps réel");
       const subMsg = {
         op: "subscribe",
         args: [
@@ -1382,6 +1383,10 @@
     const n = calcN55State(candles4h);
     state.latestN55 = n;
     const badge = document.getElementById("n55PosBadge");
+    if (!badge) {
+      updateRadarUI();
+      return;
+    }
     badge.textContent = n.status;
     badge.className = "status-tag " + (n.pos === 1 ? "bull" : n.pos === -1 ? "bear" : "neutral");
 
@@ -2512,7 +2517,8 @@
     } else {
       trendBullets.push("Alignement MTF : données en cours de chargement.");
     }
-    if (n55) {
+    const showN55 = Boolean(document.getElementById("n55PosBadge"));
+    if (n55 && showN55) {
       const atrTxt = n55.pct !== null ? `rang ATR ${fmtNum(n55.pct * 100, 1)} % (${n55.pct <= 0.5 ? "≤50 % OK" : ">50 % filtré"})` : "rang ATR n.d.";
       trendBullets.push(`État N55 4H : ${n55.status} — ${atrTxt}.`);
     }
@@ -2617,7 +2623,7 @@
     (sr.supports || []).forEach((p, i) => addL("S" + (i + 1), p));
     if (tech) { addL("BB Haute", tech.bbUpper); addL("BB Méd.", tech.bbMid); addL("BB Basse", tech.bbLower); addL("EMA 20", tech.ema20); addL("EMA 50", tech.ema50); addL("EMA 200", tech.ema200); }
     if (mtf && mtf.activeEval) { addL("Conf. Retournement", mtf.activeEval.conf); addL("Inval. Retournement", mtf.activeEval.inv); }
-    if (n55) { addL("N55 Canal 55 haut", n55.upc); addL("N55 Canal 55 bas", n55.dnc); }
+    if (n55 && showN55) { addL("N55 Canal 55 haut", n55.upc); addL("N55 Canal 55 bas", n55.dnc); }
     if (wick1W) addL("Mèche médiane 1W", wick1W.mid);
     if (wick1D) addL("Mèche médiane 1D", wick1D.mid);
     if (sweep1D) addL(sweep1D.type === "bull" ? "Sweep 1D sommet" : "Sweep 1D creux", sweep1D.breakLevel);

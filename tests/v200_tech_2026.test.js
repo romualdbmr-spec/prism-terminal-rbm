@@ -352,13 +352,13 @@ test("R2 audit v2.0 : cache-busting ?v=2.0.0 sur tous les scripts/CSS v2.0 et re
   const html = rd("index.html");
   // Fichiers v2.0 non modifiés en v2.0.1 : restent en ?v=2.0.0
   for (const f of [
-    "vendor/lightweight-charts.standalone.production.js", "v120.js", "v200_ws.js",
+    "vendor/lightweight-charts.standalone.production.js", "v200_ws.js",
   ]) {
     const esc = f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     assert.match(html, new RegExp('<script src="' + esc + '\\?v=2\\.0\\.0"></script>'), f + " sans ?v=2.0.0");
   }
   // R1 audit v2.0.1 : fichiers modifiés en v2.0.1, ?v=2.0.1 exigé (et plus aucun ?v=2.0.0)
-  for (const f of ["app.js", "v190_live_trade.js", "v190_home.js", "v200_worker.js"]) {
+  for (const f of ["v190_live_trade.js", "v190_home.js", "v200_worker.js"]) {
     const esc = f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     assert.match(html, new RegExp('<script src="' + esc + '\\?v=2\\.0\\.1"></script>'), f + " sans ?v=2.0.1");
   }
@@ -367,7 +367,9 @@ test("R2 audit v2.0 : cache-busting ?v=2.0.0 sur tous les scripts/CSS v2.0 et re
     assert.equal(html.includes('"' + f + '?v=2.0.0"'), false, f + " encore chargé en ?v=2.0.0");
   }
   // R2 audit v2.1 : fichiers modifiés en v2.1, ?v=2.1.0 exigé (et plus aucune ancienne version)
-  assert.match(html, /<script src="v170_ui\.js\?v=2\.1\.0"><\/script>/, "v170_ui.js sans ?v=2.1.0");
+  for (const f of ["app.js", "v120.js", "v130.js", "v170_core.js", "v170_ui.js", "v175_modules.js"]) {
+    assert.ok(html.includes('<script src="' + f + '?v=2.1.3"><\/script>'), f + " sans ?v=2.1.3");
+  }
   assert.equal(html.includes('"v170_ui.js?v=2.0.0"'), false, "v170_ui.js encore chargé en ?v=2.0.0");
   assert.match(html, /<script src="ui_v140\.js\?v=2\.1\.0"><\/script>/, "ui_v140.js sans ?v=2.1.0");
   assert.equal(html.includes('"ui_v140.js?v=1.7.6"'), false, "ui_v140.js encore chargé en ?v=1.7.6");

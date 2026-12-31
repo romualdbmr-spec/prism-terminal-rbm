@@ -162,11 +162,11 @@
   });
 
   const BOT_READONLY_SPEC = Object.freeze({
-    name: "PRISM / N55",
+    name: "PRISM",
     readonlyBanner: "Lecture seule — aucun ordre, aucune action OKX",
     statusCode: "STOPPED",
     statusLabel: "Arrêté (0 position, 0 trade)",
-    statusDetail: "Le module automatisé N55 est arrêté. Ce terminal n'envoie aucun ordre, ne détient aucune clé privée et ne gère aucun fonds.",
+    statusDetail: "Le module automatisé est arrêté. Ce terminal n'envoie aucun ordre, ne détient aucune clé privée et ne gère aucun fonds.",
     locks: Object.freeze([
       {
         id: "leverage",

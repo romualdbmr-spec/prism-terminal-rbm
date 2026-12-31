@@ -198,7 +198,7 @@
     if (netLoss > 100) {
       warnings.push({
         level: "warn",
-        text: "Repère pédagogique : perte nette réelle au stop (" + fmtFr(netLoss, 2) + " USDC) supérieure au plafond courant de 100 USDC."
+        text: "Repère pédagogique : perte nette estimée selon vos hypothèses, au stop (" + fmtFr(netLoss, 2) + " USDC) supérieure au plafond courant de 100 USDC."
       });
     }
     if (capital > 0 && netLossPctOfCapital > 1.0) {
@@ -858,6 +858,30 @@
 
     function getBridge() {
       return window.__PRISM_V120_BRIDGE__ || null;
+    }
+
+    const ACTIVE_SOURCE_LABELS = {
+      crypto: "Source : OKX · temps réel",
+      forex: "Source : BCE via Frankfurter · clôtures journalières",
+      demo: "Données d’exemple · pédagogique · pas de cotation en direct"
+    };
+    uiState.nonCryptoDemo = false;
+
+    function publishActiveSource() {
+      let kind = uiState.assetClass === "crypto" ? "crypto"
+        : (uiState.assetClass === "forex" && !uiState.nonCryptoDemo ? "forex" : "demo");
+      let label = ACTIVE_SOURCE_LABELS[kind];
+      if (uiState.cold.active) {
+        if (uiState.cold.demoData) {
+          kind = "demo";
+          label = ACTIVE_SOURCE_LABELS.demo;
+        } else if (kind === "crypto") {
+          label = "Source : OKX · données historiques · entraînement";
+        }
+      }
+      window.__PRISM_ACTIVE_SOURCE__ = kind === "crypto" && !uiState.cold.active
+        ? null : { kind: kind, label: label };
+      try { window.dispatchEvent(new Event("prism:active-source")); } catch (_) {}
     }
 
     function getLivePriceAndInst() {
@@ -1557,6 +1581,8 @@
     async function loadNonCryptoAsset(clsKey, assetDef) {
       uiState.assetClass = clsKey;
       uiState.activeNonCryptoAsset = assetDef;
+      uiState.nonCryptoDemo = clsKey !== "forex";
+      publishActiveSource();
 
       const srcBar = $("v130AssetSourceBar");
       const br = getBridge();
@@ -1565,7 +1591,7 @@
 
       // A-3 : suspendre immédiatement le flux OKX (WS + REST + overlays BTC) avant chargement
       if (br && typeof br.suspendOkxFeed === "function") {
-        br.suspendOkxFeed(clsKey === "forex" ? "BCE · Frankfurter (clôture)" : "Hors flux OKX (pédag.)");
+        br.suspendOkxFeed(ACTIVE_SOURCE_LABELS[clsKey === "forex" ? "forex" : "demo"]);
       }
 
       let candles = null;
@@ -1620,9 +1646,10 @@
       if (uiState.assetClass !== clsKey || uiState.activeNonCryptoAsset !== assetDef) return;
 
       uiState.activeNonCryptoCandles = candles;
+      uiState.nonCryptoDemo = isDemoFallback;
 
       if (br && typeof br.setWsBadge === "function") {
-        br.setWsBadge("", isDemoFallback ? "Données pédagogiques (hors flux OKX)" : "BCE · Frankfurter (clôture journalière)");
+        br.setWsBadge("", ACTIVE_SOURCE_LABELS[isDemoFallback ? "demo" : "forex"]);
       }
 
       if (br && typeof br.renderCandlesFull === "function" && candles.length) {
@@ -1645,9 +1672,10 @@
       if (srcBar) {
         srcBar.classList.remove("hidden");
         srcBar.innerHTML = '<strong>' + escHtml(ASSET_CLASSES[clsKey].label + " · " + assetDef.name) + '</strong>'
-          + (isDemoFallback ? ' <span class="v130-demo-badge">Données pédagogiques (hors flux OKX)</span>' : ' <span class="v130-live-badge">BCE · Clôtures journalières (sans intraday)</span>')
-          + ' <span class="v130-src-text">Source : ' + escHtml(exactSource) + ' · Lecture seule, 0 signal.</span>';
+          + ' <span class="' + (isDemoFallback ? 'v130-demo-badge' : 'v130-live-badge') + '">' + escHtml(ACTIVE_SOURCE_LABELS[isDemoFallback ? "demo" : "forex"]) + '</span>'
+          + ' <span class="v130-src-text">' + (isDemoFallback ? '' : 'Sans intraday · ') + 'Lecture seule, 0 signal.</span>';
       }
+      publishActiveSource();
 
       // Also update risk simulator entry/stop reference
       if ($("rsEntryNum") && last.close > 0) {
@@ -1676,6 +1704,8 @@
           if (clsKey === "crypto") {
             uiState.activeNonCryptoAsset = null;
             uiState.activeNonCryptoCandles = null;
+            uiState.nonCryptoDemo = false;
+            publishActiveSource();
             const br = getBridge();
             if (br && typeof br.resumeOkxFeed === "function") br.resumeOkxFeed();
             if (cryptoPills) cryptoPills.classList.remove("hidden");
@@ -1683,7 +1713,7 @@
             if (nonCryptoPills) nonCryptoPills.classList.add("hidden");
             if (srcBar) {
               srcBar.classList.remove("hidden");
-              srcBar.innerHTML = '<strong>Crypto (OKX public)</strong> <span class="v130-live-badge">Lecture seule</span> <span class="v130-src-text">' + escHtml(OKX_NON_AFFILIATION) + '</span>';
+              srcBar.innerHTML = '<strong>Crypto</strong> <span class="v130-live-badge">Source : OKX · temps réel</span> <span class="v130-live-badge">Lecture seule</span> <span class="v130-src-text">' + escHtml(OKX_NON_AFFILIATION) + '</span>';
             }
             const activeCrypto = document.querySelector("#assetPills .pill.active") || document.querySelector("#assetPills .pill");
             if (activeCrypto) activeCrypto.click();
@@ -1803,6 +1833,7 @@
       const br = getBridge();
       const src = getSourceCandlesForCold();
       uiState.cold.active = true;
+      uiState.cold.demoData = src.assetLabel === "Crypto · BTC (démo)";
       uiState.cold.allCandles = src.candles;
       uiState.cold.assetLabel = src.assetLabel;
       uiState.cold.assetUnit = src.assetUnit;
@@ -1812,6 +1843,7 @@
       if (br && typeof br.setColdTraining === "function") {
         br.setColdTraining(true, "Entraînement à froid · " + src.assetLabel);
       }
+      publishActiveSource();
 
       const srcBar = $("v130AssetSourceBar");
       if (srcBar) {
@@ -1851,6 +1883,7 @@
       if (uiState.assetClass !== "crypto" && uiState.activeNonCryptoAsset) {
         loadNonCryptoAsset(uiState.assetClass, uiState.activeNonCryptoAsset);
       }
+      publishActiveSource();
     }
 
     function initColdTraining() {

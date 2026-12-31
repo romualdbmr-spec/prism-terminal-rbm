@@ -374,7 +374,7 @@
     const instId = active ? active.dataset.v170Asset : "BTC-USDT-SWAP";
     const asset = c.WATCHLIST.find((a) => a.instId === instId) || c.WATCHLIST[0];
     const srcPill = document.querySelector("#v170Header .v170-source-pill");
-    const srcTxt = srcPill ? srcPill.textContent.trim() : "—";
+    const srcTxt = srcPill ? (srcPill.getAttribute("data-crypto-source") || srcPill.textContent.trim()) : "—";
     const degraded = /dégradé/i.test(srcTxt);
     const stamp = (srcTxt.match(/\d{2}:\d{2}:\d{2}/) || ["—"])[0];
     // Lecture des valeurs affichées pour garantir la cohérence avec l'écran
@@ -413,7 +413,7 @@
     g.fillStyle = "#F1F5F9"; g.font = "700 40px -apple-system, Segoe UI, Roboto, sans-serif";
     g.fillText(core().MARKET_CARD_TITLE, 60, 92);
     g.fillStyle = "#94A3B8"; g.font = "400 22px -apple-system, Segoe UI, Roboto, sans-serif";
-    g.fillText(d.asset.name + " (" + d.asset.symbol + "-USDT-SWAP) · Source : données publiques OKX · " + (d.degraded ? "État dégradé (repli local)" : "Données live OKX"), 60, 132);
+    g.fillText(d.asset.name + " (" + d.asset.symbol + "-USDT-SWAP) · Source : données publiques OKX · " + (d.degraded ? "État dégradé (repli local)" : "Source : OKX · temps réel"), 60, 132);
     g.fillText("Générée le " + parisStamp() + " · Dernière actualisation : " + d.stamp + " Paris", 60, 164);
     g.strokeStyle = "#1E293B"; g.beginPath(); g.moveTo(60, 188); g.lineTo(1140, 188); g.stroke();
 
