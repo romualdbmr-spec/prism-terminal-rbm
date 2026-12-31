@@ -1698,13 +1698,13 @@
     const c5Ok = [1, 2, 3].includes(sess.id);
     const sessVal = sess.name;
 
-    const bullScore = (c1Bull ? 1 : 0) + (c2Bull ? 1 : 0) + (c3Bull ? 1 : 0) + (c4Ok ? 1 : 0) + (c5Ok ? 1 : 0);
-    const bearScore = (c1Bear ? 1 : 0) + (c2Bear ? 1 : 0) + (c3Bear ? 1 : 0) + (c4Ok ? 1 : 0) + (c5Ok ? 1 : 0);
+    const bullScore = (c1Bull ? 1 : 0) + (c3Bull ? 1 : 0) + (c4Ok ? 1 : 0) + (c5Ok ? 1 : 0);
+    const bearScore = (c1Bear ? 1 : 0) + (c3Bear ? 1 : 0) + (c4Ok ? 1 : 0) + (c5Ok ? 1 : 0);
 
     const bullBadge = document.getElementById("radarBullScore");
     const bearBadge = document.getElementById("radarBearScore");
-    if (bullBadge) bullBadge.textContent = `H ${bullScore}/5`;
-    if (bearBadge) bearBadge.textContent = `B ${bearScore}/5`;
+    if (bullBadge) bullBadge.textContent = `H ${bullScore}/4`;
+    if (bearBadge) bearBadge.textContent = `B ${bearScore}/4`;
 
     setRadarDot("rdBullMtf", c1Bull ? "bull-on" : "");
     setRadarDot("rdBearMtf", c1Bear ? "bear-on" : "");

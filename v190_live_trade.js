@@ -329,7 +329,7 @@
   // ================================================================== 3. Thermomètre de position
   /**
    * Écart entrée → prix live, frais 0,12 % A/R inclus, distances au stop et à l'objectif,
-   * risque réel au stop, levier effectif.
+   * risque estimé au stop selon vos hypothèses, levier effectif.
    */
   function computePositionThermometer(pos, priceInput, atrAbs, capitalInput) {
     const p = pos || {};
@@ -839,7 +839,7 @@
         if (th.stop.hasStop) {
           const stopBad = th.stop.stopOnCorrectSide !== true;
           k.push('<div class="v190-kpi' + (th.stop.crossed || stopBad ? " alert" : "") + '"><span>' + (stopBad ? 'Stop enregistré' : 'Distance restante jusqu\'au stop') + '</span><strong>' + esc(api.stopDistanceLabel(th.stop)) + '</strong><small>stop ' + esc(api.fmtPx(th.stop.stop)) + (th.stop.distFromPriceAtr !== null ? ' · ' + esc(api.fmtNum(th.stop.distFromPriceAtr, 1)) + '× ATR ' + esc(tf) : '') + '</small></div>');
-          k.push('<div class="v190-kpi' + (th.stop.riskAbovePerTrade === true ? " alert" : "") + '"><span>Risque réel au stop (frais inclus)</span><strong>' + (th.stop.riskUsdc === null ? (th.stop.stopOnCorrectSide ? 'Taille non renseignée' : api.STOP_INVALID_LABEL) : esc(priv(api.fmtUsdc(th.stop.riskUsdc)))) + '</strong><small>' + (th.stop.riskPctOfCapital === null ? (capital === null || !(capital > 0) ? 'capital non renseigné' : '—') : esc(api.fmtNum(th.stop.riskPctOfCapital, 2)) + ' % du capital · limite 1 % / trade') + '</small></div>');
+          k.push('<div class="v190-kpi' + (th.stop.riskAbovePerTrade === true ? " alert" : "") + '"><span>Risque estimé au stop selon vos hypothèses (frais inclus)</span><strong>' + (th.stop.riskUsdc === null ? (th.stop.stopOnCorrectSide ? 'Taille non renseignée' : api.STOP_INVALID_LABEL) : esc(priv(api.fmtUsdc(th.stop.riskUsdc)))) + '</strong><small>' + (th.stop.riskPctOfCapital === null ? (capital === null || !(capital > 0) ? 'capital non renseigné' : '—') : esc(api.fmtNum(th.stop.riskPctOfCapital, 2)) + ' % du capital · limite 1 % / trade') + '</small></div>');
         } else {
           k.push('<div class="v190-kpi"><span>Distance restante jusqu\'au stop</span><strong>Aucun stop enregistré</strong><small>risque au stop non calculable</small></div>');
         }

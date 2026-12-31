@@ -91,7 +91,7 @@
     },
     radar: {
       title: "Radar conditions PRISM",
-      measures: "Compte objectivement combien de filtres de contexte (MTF, volatilité ATR, Retournement, Funding, Session) sont alignés dans un sens ou dans l'autre.",
+      measures: "Compte objectivement combien des 4 filtres de contexte (MTF, Retournement, Funding, Session) sont alignés dans un sens ou dans l'autre.",
       invalidates: "Un score élevé ne garantit aucun mouvement futur : un événement macro ou une perte de liquidité peut retourner l'ensemble des critères en quelques bougies."
     },
     n55: {

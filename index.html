@@ -1120,8 +1120,8 @@
             <div class="card-head">
               <div class="v120-title-wrap"><h2>Radar conditions PRISM</h2><button type="button" class="prism-help-btn" data-prism-help="radar" aria-label="Comprendre le Radar PRISM">?</button></div>
               <div class="radar-scores">
-                <span id="radarBullScore" class="status-tag bull">H 0/5</span>
-                <span id="radarBearScore" class="status-tag bear">B 0/5</span>
+                <span id="radarBullScore" class="status-tag bull">H 0/4</span>
+                <span id="radarBearScore" class="status-tag bear">B 0/4</span>
               </div>
             </div>
             <div class="radar-list" id="radarList">
@@ -1745,10 +1745,10 @@
   <script src="v090.js?v=1.5"></script>
   <script src="v100.js?v=1.5"></script>
   <script src="v201_tf.js?v=2.0.1"></script>
-  <script src="app.js?v=2.1.3"></script>
+  <script src="app.js?v=2.1.4"></script>
   <script src="v110.js?v=1.5"></script>
   <script src="v130.js?v=2.1.3"></script>
-  <script src="v120.js?v=2.1.3"></script>
+  <script src="v120.js?v=2.1.4"></script>
   <script src="ui_v140.js?v=2.1.0"></script>
   <script src="cloud_sync_v140.js?v=1.6.1"></script>
   <script src="v150_core.js?v=1.5.2"></script>
@@ -1761,7 +1761,7 @@
   <script src="v180_modules.js?v=1.9.0"></script>
   <script src="v200_ws.js?v=2.0.0"></script>
   <script src="v200_worker.js?v=2.0.1"></script>
-  <script src="v190_live_trade.js?v=2.0.1"></script>
+  <script src="v190_live_trade.js?v=2.1.4"></script>
   <script src="v190_home.js?v=2.0.1"></script>
   <script src="v210_ce_engine.js?v=2.1.0"></script>
   <script src="v210_controle_express.js?v=2.1.0"></script>
@@ -1779,6 +1779,7 @@
     (function () {
       var customInst = "";
       var lastKey = "";
+      var pullbackSeq = 0;
       function isHidden(node) {
         for (var n = node; n && n.nodeType === 1; n = n.parentElement) {
           if (n.classList && n.classList.contains("hidden")) return true;
@@ -1811,7 +1812,19 @@
         return t && t.dataset.tf ? t.dataset.tf : "";
       }
       function showNote(el, key, text) {
-        if (lastKey !== key) { lastKey = key; el.innerHTML = '<div class="prism-pullback-ctx"><div class="ppc-note">' + text + '</div></div>'; }
+        if (lastKey !== key) { lastKey = key; pullbackSeq++; el.innerHTML = '<div class="prism-pullback-ctx"><div class="ppc-note">' + text + '</div></div>'; }
+      }
+      function showNonCrypto(el, sel) {
+        var n = document.querySelector("#nonCryptoAssetPills .pill.active");
+        var label = n && n.textContent.trim() ? n.textContent.trim() : (sel.inst !== "ACTIF_NON_CRYPTO" ? sel.inst : "Actif non crypto");
+        var active = window.__PRISM_ACTIVE_SOURCE__;
+        var freq = active && active.kind === "demo" ? "données journalières d’exemple" : "clôtures journalières";
+        var key = "NC|" + sel.inst + "|" + label + "|" + freq;
+        if (lastKey === key) return;
+        lastKey = key;
+        pullbackSeq++;
+        el.innerHTML = '<div class="prism-pullback-ctx"><div class="ppc-head">PRISM · Contexte pullback v02.1 <span class="ppc-scope"></span></div><div class="ppc-note">Contexte hors périmètre : actif multi-marchés affiché, hors BTC-USDT-SWAP / ETH-USDT-SWAP en 15m.</div></div>';
+        el.querySelector(".ppc-scope").textContent = label + " · " + freq;
       }
       function refreshPullbackCtx() {
         var el = document.getElementById("prismPullbackCtx");
@@ -1819,7 +1832,7 @@
         var sel = activeInst(), tf = activeTf();
         if (sel.horsPerimetre) {
           el.hidden = false;
-          showNote(el, "NC|" + sel.inst, "Contexte hors périmètre : actif multi-marchés affiché, hors BTC-USDT-SWAP / ETH-USDT-SWAP en 15m.");
+          showNonCrypto(el, sel);
           return;
         }
         var inst = sel.inst;
@@ -1830,7 +1843,9 @@
         var key = inst + "|" + tf + "|" + Math.floor(Date.now() / 60000);
         if (key === lastKey) return;
         lastKey = key;
-        window.PrismPullbackContexteV021.mount(el, inst, tf);
+        var seq = ++pullbackSeq;
+        var target = { set innerHTML(value) { if (seq === pullbackSeq) el.innerHTML = value; } };
+        window.PrismPullbackContexteV021.mount(target, inst, tf);
       }
       document.addEventListener("click", function (e) {
         if (e.target && e.target.closest) {
@@ -1845,6 +1860,7 @@
         if (raw) customInst = raw.indexOf("-") >= 0 ? raw : raw + "-USDT-SWAP";
         setTimeout(refreshPullbackCtx, 0);
       });
+      window.addEventListener("prism:active-source", function () { setTimeout(refreshPullbackCtx, 0); });
       setInterval(refreshPullbackCtx, 15000);
       setTimeout(refreshPullbackCtx, 1500);
     })();
